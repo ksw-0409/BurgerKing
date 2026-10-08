@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5a60b65f5930944ea8413707d46a75a, type: 3}
+  m_Name: KitchenSettings
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.KitchenSettings
+  startCleanPlates: 4
+  ticketInterval: 12
+  maxPendingTickets: 3
+  initialTickets: 1
+  randomSeed: 0
+  menu:
+  - {fileID: 11400000, guid: dca1e5baf06b075439e3337cd745e1ca, type: 2}
+  - {fileID: 11400000, guid: 214814794308561468a7c81fca97baf7, type: 2}
+  - {fileID: 11400000, guid: 35da523dc33c9a640be5a6972731d605, type: 2}
+  basePrice: 10
+  pricePerStar: 3
+  minStarsForS: 9
+  minStarsForA: 7
+  minStarsForB: 5
+  minStarsForC: 3
+  playerSpeed: 5
+  interactRange: 1.8
+  minigameInputGuard: 0.25
+  interactCooldown: 0.25

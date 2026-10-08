@@ -1,0 +1,141 @@
+using System;
+using System.Collections;
+using UnityEngine;
+
+namespace BurgerCoop.MiniGames
+{
+    public class PattyMiniGame : MonoBehaviour, IMiniGame
+    {
+        [SerializeField] private PattyGrillSettings settings;
+        [SerializeField] private PattyGrillView view;
+        [SerializeField] private MiniGameInput input;
+        [Tooltip("켜면 아래 시드로 항상 같은 성공 구간/게이지 위치가 나온다 (테스트/동기화용)")]
+        [SerializeField] private bool useFixedSeed;
+        [SerializeField] private int fixedSeed = 1234;
+
+        private PattyGrillLogic logic;
+        private bool pressRequested;
+        private int seedOverride;
+        private bool hasSeedOverride;
+
+        public MiniGameType Type => MiniGameType.Patty;
+        public event Action<MiniGameResult> Completed;
+
+        // 서버가 정해준 시드를 쓰고 싶을 때 Begin 전에 호출한다.
+        public void SetSeed(int seed)
+        {
+            seedOverride = seed;
+            hasSeedOverride = true;
+        }
+
+        public void Begin()
+        {
+            int seed = hasSeedOverride ? seedOverride
+                     : useFixedSeed ? fixedSeed
+                     : Environment.TickCount;
+
+            logic = new PattyGrillLogic(settings.rounds, settings.baseAngularSpeed,
+                settings.speedMultiplierPerRound, settings.zoneHalfWidth, settings.perfectHalfWidth,
+                settings.minZoneStartAngle, settings.endMargin, seed);
+
+            view.ResetAll();
+            pressRequested = false;
+            input.Pressed += OnPressed;
+            StartCoroutine(Flow());
+        }
+
+        public void Cancel()
+        {
+            StopAllCoroutines();
+            Unsubscribe();
+        }
+
+        private void OnPressed()
+        {
+            if (logic != null && logic.IsRoundActive) pressRequested = true;
+        }
+
+        private IEnumerator Flow()
+        {
+            while (!logic.IsFinished)
+            {
+                // 라운드 사이에는 게이지를 숨기고 잠시 쉰다. 이 동안의 입력은 무시된다.
+                view.HideGauge();
+                yield return new WaitForSeconds(settings.preRoundDelay);
+
+                logic.BeginRound();
+                pressRequested = false;
+                yield return view.ShowGauge(logic.ZoneStart, logic.ZoneEnd, logic.PerfectHalfWidth,
+                                            logic.GaugeAngle01, logic.GaugeRadius01);
+                pressRequested = false;   // 등장 연출 중에 눌린 입력은 버린다
+
+                while (logic.IsRoundActive)
+                {
+                    if (pressRequested)
+                    {
+                        pressRequested = false;
+                        logic.Press();
+                    }
+                    else
+                    {
+                        logic.Tick(Time.deltaTime);
+                    }
+                    view.SetNeedle(logic.NeedleAngle);
+                    yield return null;
+                }
+
+                view.HideGauge();
+                GetSideStatus(logic.RoundIndex, out float progress, out bool burnt);
+                yield return view.PlayOutcome(logic.RoundIndex, logic.LastOutcome, view.PattyColor(progress, burnt));
+
+                if (IsFlipRound(logic.RoundIndex))
+                    yield return view.PlayFlip(view.PattyColor(0f, false));   // 반대쪽 면은 다시 생고기
+
+                yield return new WaitForSeconds(settings.roundGap);
+            }
+
+            Unsubscribe();
+
+            // 별이 뜨는 동안 Space → 연출 건너뛰고 최종 별 표시, 한 번 더 Space → 바로 닫기
+            int stars = logic.Stars;
+            yield return ResultFlow.PlayStarsSkippable(this, view.PlayStars(stars),
+                () => view.ShowStarsInstant(stars), settings.resultHold);
+
+            var result = logic.GetResult();
+            Completed?.Invoke(result);
+        }
+
+        private bool FlipEnabled => settings.flipAfterRound > 0 && settings.flipAfterRound < settings.rounds;
+
+        private bool IsFlipRound(int roundIndex) => FlipEnabled && roundIndex == settings.flipAfterRound - 1;
+
+        // 현재 면에서 지금까지 성공한 비율(익은 정도)과 탄 라운드가 있는지 계산한다.
+        private void GetSideStatus(int roundIndex, out float progress, out bool burnt)
+        {
+            int sideStart = 0;
+            int sideEnd = settings.rounds;
+            if (FlipEnabled)
+            {
+                if (roundIndex < settings.flipAfterRound) sideEnd = settings.flipAfterRound;
+                else sideStart = settings.flipAfterRound;
+            }
+
+            int successes = 0;
+            burnt = false;
+            for (int i = sideStart; i <= roundIndex; i++)
+            {
+                var o = logic.GetOutcome(i);
+                if (o == PattyRoundOutcome.Success || o == PattyRoundOutcome.Perfect) successes++;
+                else if (o == PattyRoundOutcome.Burnt) burnt = true;
+            }
+            progress = (float)successes / Mathf.Max(1, sideEnd - sideStart);
+        }
+
+        private void Unsubscribe()
+        {
+            if (input != null) input.Pressed -= OnPressed;
+        }
+
+        private void OnDestroy() => Unsubscribe();
+    }
+}
