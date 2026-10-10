@@ -6,7 +6,7 @@ namespace BurgerCoop.MiniGames
     public class BunGaugeSettings : ScriptableObject
     {
         [Tooltip("마커 속도 (게이지 전체 길이 = 1 기준, 초당)")]
-        [Min(0.1f)] public float markerSpeed = 1.2f;
+        [Min(0.1f)] public float markerSpeed = 1.7f;
 
         [Header("중심(0.5) 기준 반폭. 값이 클수록 쉬움")]
         [Range(0.005f, 0.5f)] public float threeStarHalfWidth = 0.04f;

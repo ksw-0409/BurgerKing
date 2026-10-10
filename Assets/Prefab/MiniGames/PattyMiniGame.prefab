@@ -178,15 +178,15 @@ MonoBehaviour:
   perfectImage: {fileID: 3434980667324088670}
   gaugeMinRadius: {x: 440, y: 340}
   gaugeMaxRadius: {x: 700, y: 380}
-  gaugePopDuration: 0.15
+  gaugePopDuration: 0.1
   pattyRect: {fileID: 351340400577240779}
   pattyImage: {fileID: 8356399927941578182}
   rawColor: {r: 0.85, g: 0.15, b: 0.15, a: 1}
   cookedColor: {r: 0.45, g: 0.26, b: 0.14, a: 1}
   burntColor: {r: 0.08, g: 0.07, b: 0.07, a: 1}
   burntBlend: 0.5
-  outcomeDuration: 0.3
-  flipDuration: 0.55
+  outcomeDuration: 0.15
+  flipDuration: 0.35
   flipHeight: 110
   roundDots:
   - {fileID: 2502576486780587001}
@@ -702,8 +702,8 @@ MonoBehaviour:
   - {fileID: 4135261790382463571}
   starOnColor: {r: 1, g: 1, b: 1, a: 1}
   starOffColor: {r: 1, g: 1, b: 1, a: 0.25}
-  starInterval: 0.12
-  starPopDuration: 0.22
+  starInterval: 0.04
+  starPopDuration: 0.12
 --- !u!1 &6409351725337067255
 GameObject:
   m_ObjectHideFlags: 0

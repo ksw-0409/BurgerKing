@@ -14,7 +14,7 @@ namespace BurgerCoop.MiniGames
         [Min(0)] public int oneStarMaxDistance = 2;
 
         [Tooltip("별 연출이 끝난 뒤 완료 이벤트를 보내기까지의 시간")]
-        [Min(0f)] public float resultHold = 0.6f;
+        [Min(0f)] public float resultHold = 0.3f;
 
         private void OnValidate()
         {

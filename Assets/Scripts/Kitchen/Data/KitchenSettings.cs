@@ -31,7 +31,7 @@ namespace BurgerCoop.Kitchen
         [Range(0, 9)] public int minStarsForC = 3;
 
         [Header("플레이어")]
-        [Min(0.5f)] public float playerSpeed = 5f;
+        [Min(0.5f)] public float playerSpeed = 6.5f;
         [Tooltip("장소 중심에서 이 거리 안이면 상호작용할 수 있다 (월드 단위)")]
         [Min(0.5f)] public float interactRange = 1.8f;
 

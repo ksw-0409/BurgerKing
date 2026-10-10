@@ -16,4 +16,4 @@ MonoBehaviour:
   threeStarMaxDistance: 0
   twoStarMaxDistance: 1
   oneStarMaxDistance: 2
-  resultHold: 0.6
+  resultHold: 0.3

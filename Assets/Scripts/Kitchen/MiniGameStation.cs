@@ -55,11 +55,13 @@ namespace BurgerCoop.Kitchen
 
             bool started = game.Session.Begin(prefab, player, activity, null, result =>
             {
+                game.SetSideOrder(null);
                 game.State.CompleteStep(order, step, result.stars);
                 game.Notify($"#{order.Id} {step.ToString().ToUpper()}  {result.stars}/3 STARS");
             });
 
-            if (!started) game.State.ReleaseClaim(order, step);
+            if (started) game.SetSideOrder(order);   // 번/패티는 몇 번 주문인지만 띄워 둔다
+            else game.State.ReleaseClaim(order, step);
         }
 
         // 쌓기: 깨끗한 접시 1장과 함께 선점하고, 그 주문의 레시피로 미니게임을 연다.
@@ -73,11 +75,13 @@ namespace BurgerCoop.Kitchen
                 configure: g => ((StackMiniGame)g).SetRecipe(new List<IngredientType>(order.Recipe)),
                 onResult: result =>
                 {
+                    game.SetSideOrder(null);
                     game.State.CompleteStep(order, OrderStep.Stack, result.stars);
                     game.Notify($"#{order.Id} STACK  {result.stars}/3 STARS");
                 });
 
-            if (!started) game.State.ReleaseClaim(order, OrderStep.Stack);
+            if (started) game.SetSideOrder(order, SideOrderStyle.Ticket);   // 쌓기는 오른쪽에 전체 주문서
+            else game.State.ReleaseClaim(order, OrderStep.Stack);
         }
 
         // 설거지: 더러운 접시 수만큼 연다. 끝까지 닦으면 전부, Esc로 나가면 완전히 닦은 접시만큼만 복구한다.

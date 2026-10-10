@@ -27,7 +27,7 @@ MonoBehaviour:
   minStarsForA: 7
   minStarsForB: 5
   minStarsForC: 3
-  playerSpeed: 5
+  playerSpeed: 6.5
   interactRange: 1.8
   minigameInputGuard: 0.25
   interactCooldown: 0.25

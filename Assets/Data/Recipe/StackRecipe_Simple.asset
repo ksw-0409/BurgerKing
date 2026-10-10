@@ -10,6 +10,13 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 9cef0977d5d066d4d9c67b3fc45a2e47, type: 3}
-  m_Name: StackRecipe_Default
+  m_Name: StackRecipe_Simple
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.MiniGames.StackRecipe
-  ingredients: 000000000100000002000000030000000400000005000000
+  displayName: "\uC2EC\uD50C \uBC84\uAC70"
+  orderWeight: 1
+  priceD: 8
+  priceC: 12
+  priceB: 16
+  priceA: 20
+  priceS: 25
+  ingredients: 01000000020000000400000005000000

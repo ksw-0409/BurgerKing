@@ -21,8 +21,8 @@ namespace BurgerCoop.MiniGames
             [Tooltip("접시에 쌓일 때/주문서에 보일 스프라이트. 비워두면 단색 네모")] public Sprite stackSprite;
             public Color stackColor = Color.white;
             public Vector2 stackSize = new Vector2(220f, 70f);
-            [Tooltip("한 판에 쓸 수 있는 횟수. 1이면 한 번 쓰면 버튼이 비활성화된다. 0이면 제한 없음")]
-            [Min(0)] public int maxUses = 1;
+            [Tooltip("한 판에 쓸 수 있는 횟수. 0이면 제한 없음(버튼이 유지됨), 1 이상이면 다 쓴 뒤 버튼이 사라진다")]
+            [Min(0)] public int maxUses = 0;
         }
 
         [Header("재료 버튼 (끌어서 접시 영역에 놓는다)")]
@@ -375,7 +375,7 @@ namespace BurgerCoop.MiniGames
             if (shakeBase != null) RestoreShake();
 
             stackItemTemplate.gameObject.SetActive(false);
-            recipeRowTemplate.gameObject.SetActive(false);
+            if (recipeRowTemplate != null) recipeRowTemplate.gameObject.SetActive(false);
             topBun.gameObject.SetActive(false);
             SetTimeRemaining(1f);
             starPop.Hide();
@@ -406,6 +406,7 @@ namespace BurgerCoop.MiniGames
 
         public void ShowRecipe(IReadOnlyList<IngredientType> recipe)
         {
+            if (recipeContainer == null || recipeRowTemplate == null) return;   // 주문서를 옆에 띄우는 구성에서는 목록을 쓰지 않는다
             for (int i = 0; i < recipe.Count; i++)
             {
                 var slot = FindSlot(recipe[i]);

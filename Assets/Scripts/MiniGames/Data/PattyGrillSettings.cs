@@ -9,7 +9,7 @@ namespace BurgerCoop.MiniGames
 
         [Header("회전 속도")]
         [Tooltip("1라운드 회전 속도 (도/초)")]
-        [Min(10f)] public float baseAngularSpeed = 200f;
+        [Min(10f)] public float baseAngularSpeed = 280f;
         [Tooltip("라운드가 올라갈 때마다 속도에 곱해지는 배율")]
         [Min(1f)] public float speedMultiplierPerRound = 1.3f;
 
@@ -27,9 +27,9 @@ namespace BurgerCoop.MiniGames
         [Min(0)] public int flipAfterRound = 2;
 
         [Header("연출 타이밍 (초)")]
-        [Min(0f)] public float preRoundDelay = 0.5f;
-        [Min(0f)] public float roundGap = 0.7f;
-        [Min(0f)] public float resultHold = 0.6f;
+        [Min(0f)] public float preRoundDelay = 0.05f;
+        [Min(0f)] public float roundGap = 0.05f;
+        [Min(0f)] public float resultHold = 0.3f;
 
         private void OnValidate()
         {

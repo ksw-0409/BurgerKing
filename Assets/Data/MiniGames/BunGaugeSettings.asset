@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9fd587f5d17d57242bf92c37f012127c, type: 3}
   m_Name: BunGaugeSettings
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.MiniGames.BunGaugeSettings
-  markerSpeed: 1.2
+  markerSpeed: 1.7
   threeStarHalfWidth: 0.04
   twoStarHalfWidth: 0.1
   oneStarHalfWidth: 0.2

@@ -2820,7 +2820,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.MiniGames.DishWashView
   scrubArea: {fileID: 8453009422444877917}
-  scrubMargin: 30
   plates:
   - {fileID: 2649928097643460776}
   - {fileID: 5321640652698547263}
@@ -2888,7 +2887,11 @@ MonoBehaviour:
   - {fileID: 1865831677246271307}
   - {fileID: 1713314847218343486}
   stainsPerPlate: 3
-  cleanSpan: 0.35
+  reachPadding: 30
+  highlightColor: {r: 1, g: 0.97, b: 0.75, a: 1}
+  highlightAmount: 0.6
+  cleanPopScale: 1.12
+  cleanPopDuration: 0.2
   sponge: {fileID: 4391330349009991683}
   spongeRestPosition: {x: 580, y: -290}
   spongeFollowSharpness: 20
@@ -2896,9 +2899,7 @@ MonoBehaviour:
   maxBubbles: 40
   progressBar: {fileID: 6295785747330152566}
   countText: {fileID: 9208962141229285173}
-  finishPopScale: 1.18
-  finishPopDuration: 0.22
-  finishWaveStagger: 0.03
+  finishDelay: 0.25
 --- !u!114 &3531329126516616380
 MonoBehaviour:
   m_ObjectHideFlags: 0

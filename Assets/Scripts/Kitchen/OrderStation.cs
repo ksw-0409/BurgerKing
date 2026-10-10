@@ -12,7 +12,10 @@ namespace BurgerCoop.Kitchen
         public override void Interact(PlayerAvatar player)
         {
             if (game.State.TryTakeTicket(out Order order))
+            {
                 game.Notify($"ORDER #{order.Id} TAKEN");
+                game.NotifyOrderTaken(order, player);
+            }
         }
     }
 }

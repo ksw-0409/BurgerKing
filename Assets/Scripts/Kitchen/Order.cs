@@ -16,19 +16,18 @@ namespace BurgerCoop.Kitchen
     {
         private const int StepCount = 3;
 
-        private readonly IngredientType[] recipe;
         private readonly int[] stars = { -1, -1, -1 };          // -1 = 아직 안 함
         private readonly bool[] claimed = new bool[StepCount];  // 누군가 하는 중
 
         public int Id { get; }
-        public IReadOnlyList<IngredientType> Recipe => recipe;
+        public RecipeInfo Info { get; }
+        public IReadOnlyList<IngredientType> Recipe => Info.Ingredients;
         public bool PlateReserved { get; internal set; }         // 쌓기에 쓸 깨끗한 접시를 확보했는지
 
-        public Order(int id, IList<IngredientType> recipe)
+        public Order(int id, RecipeInfo info)
         {
             Id = id;
-            this.recipe = new IngredientType[recipe.Count];
-            recipe.CopyTo(this.recipe, 0);
+            Info = info;
         }
 
         public bool IsDone(OrderStep step) => stars[(int)step] >= 0;

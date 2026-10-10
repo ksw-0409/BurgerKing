@@ -10,7 +10,7 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private BunGaugeView view;
         [SerializeField] private MiniGameInput input;
         [Tooltip("별 연출이 끝난 뒤 완료 이벤트를 보내기까지의 시간")]
-        [SerializeField, Min(0f)] private float resultHoldSeconds = 0.6f;
+        [SerializeField, Min(0f)] private float resultHoldSeconds = 0.3f;
 
         private BunGaugeLogic logic;
         private bool running;

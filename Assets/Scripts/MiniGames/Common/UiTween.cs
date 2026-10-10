@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace BurgerCoop.MiniGames
 {
@@ -17,6 +18,18 @@ namespace BurgerCoop.MiniGames
                 yield return null;
             }
             step(1f);
+        }
+
+        // seconds 동안 기다리되, Space를 누르면 바로 끝난다.
+        public static IEnumerator WaitOrSpace(float seconds)
+        {
+            float elapsed = 0f;
+            while (elapsed < seconds)
+            {
+                if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) yield break;
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
         }
     }
 }

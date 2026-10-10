@@ -12,4 +12,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9cef0977d5d066d4d9c67b3fc45a2e47, type: 3}
   m_Name: StackRecipe_NoOnion
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.MiniGames.StackRecipe
+  displayName: "\uC591\uD30C \uBE80 \uBC84\uAC70"
+  orderWeight: 1
+  priceD: 8
+  priceC: 12
+  priceB: 16
+  priceA: 20
+  priceS: 25
   ingredients: 0000000001000000020000000400000005000000

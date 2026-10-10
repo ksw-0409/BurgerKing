@@ -18,7 +18,7 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private Vector2 gaugeMinRadius = new Vector2(440f, 340f);
         [Tooltip("중앙에서 게이지 중심까지의 최대 거리 (가로, 세로). 화면 밖으로 나가지 않게 잡는다")]
         [SerializeField] private Vector2 gaugeMaxRadius = new Vector2(700f, 380f);
-        [SerializeField] private float gaugePopDuration = 0.15f;
+        [SerializeField] private float gaugePopDuration = 0.1f;
 
         [Header("패티 (중앙)")]
         [SerializeField] private RectTransform pattyRect;
@@ -28,10 +28,10 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private Color burntColor = new Color(0.08f, 0.07f, 0.07f, 1f);
         [Tooltip("한 면에 탄 라운드가 있으면 이 비율만큼 탄 색을 섞는다")]
         [SerializeField, Range(0f, 1f)] private float burntBlend = 0.5f;
-        [SerializeField] private float outcomeDuration = 0.3f;
+        [SerializeField] private float outcomeDuration = 0.15f;
 
         [Header("패티 뒤집기")]
-        [SerializeField] private float flipDuration = 0.55f;
+        [SerializeField] private float flipDuration = 0.35f;
         [SerializeField] private float flipHeight = 110f;
 
         [Header("라운드 결과 점")]

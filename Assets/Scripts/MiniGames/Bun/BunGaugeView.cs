@@ -40,8 +40,8 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private Image[] starImages;
         [SerializeField] private Color starOnColor = Color.white;
         [SerializeField] private Color starOffColor = new Color(1f, 1f, 1f, 0.25f);
-        [SerializeField] private float starInterval = 0.12f;
-        [SerializeField] private float starPopDuration = 0.22f;
+        [SerializeField] private float starInterval = 0.04f;
+        [SerializeField] private float starPopDuration = 0.12f;
 
         public void ApplySettings(BunGaugeSettings settings)
         {

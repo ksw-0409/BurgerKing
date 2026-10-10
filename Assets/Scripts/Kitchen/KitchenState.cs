@@ -17,13 +17,16 @@ namespace BurgerCoop.Kitchen
         public readonly int TotalStars;
         public readonly BurgerGrade Grade;
         public readonly int Payout;
+        public readonly string Name;
 
-        public ServeResult(int orderId, int totalStars, BurgerGrade grade, int payout)
+        public ServeResult(int orderId, int totalStars, BurgerGrade grade, int payout,
+            string name)
         {
             OrderId = orderId;
             TotalStars = totalStars;
             Grade = grade;
             Payout = payout;
+            Name = name;
         }
     }
 
@@ -32,7 +35,7 @@ namespace BurgerCoop.Kitchen
     public class KitchenState
     {
         private readonly List<Order> orders = new List<Order>();
-        private readonly Queue<IngredientType[]> tickets = new Queue<IngredientType[]>();
+        private readonly Queue<RecipeInfo> tickets = new Queue<RecipeInfo>();
         private readonly int maxPendingTickets;
         private readonly PricingRules pricing;
         private int nextOrderId = 1;
@@ -57,13 +60,11 @@ namespace BurgerCoop.Kitchen
         public PricingRules Pricing => pricing;
 
         // 손님이 주문서를 냈다. 대기 한도가 차 있으면 받지 않는다.
-        public bool AddTicket(IList<IngredientType> recipe)
+        public bool AddTicket(RecipeInfo recipe)
         {
-            if (recipe == null || recipe.Count == 0 || tickets.Count >= maxPendingTickets) return false;
+            if (recipe == null || recipe.Ingredients.Count == 0 || tickets.Count >= maxPendingTickets) return false;
 
-            var copy = new IngredientType[recipe.Count];
-            recipe.CopyTo(copy, 0);
-            tickets.Enqueue(copy);
+            tickets.Enqueue(recipe);
             Changed?.Invoke();
             return true;
         }
@@ -152,7 +153,7 @@ namespace BurgerCoop.Kitchen
 
                 int stars = o.TotalStars;
                 int payout = pricing.PriceOf(stars);
-                result = new ServeResult(o.Id, stars, pricing.GradeOf(stars), payout);
+                result = new ServeResult(o.Id, stars, pricing.GradeOf(stars), payout, o.Info.Name);
 
                 orders.RemoveAt(i);
                 Money += payout;

@@ -8,7 +8,7 @@ namespace BurgerCoop.Kitchen
     [RequireComponent(typeof(Rigidbody2D), typeof(PlayerAvatar))]
     public class PlayerMotor : MonoBehaviour
     {
-        [SerializeField] private float speed = 5f;
+        [SerializeField] private float speed = 6.5f;
 
         private Rigidbody2D body;
         private PlayerAvatar avatar;

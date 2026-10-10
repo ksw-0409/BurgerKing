@@ -13,12 +13,12 @@ MonoBehaviour:
   m_Name: PattyGrillSettings
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.MiniGames.PattyGrillSettings
   rounds: 3
-  baseAngularSpeed: 200
+  baseAngularSpeed: 280
   speedMultiplierPerRound: 1.3
   zoneHalfWidth: 22
   perfectHalfWidth: 7
   minZoneStartAngle: 100
   endMargin: 10
-  preRoundDelay: 0.5
-  roundGap: 0.7
-  resultHold: 0.6
+  preRoundDelay: 0.05
+  roundGap: 0.05
+  resultHold: 0.3

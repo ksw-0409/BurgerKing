@@ -11,7 +11,8 @@ namespace BurgerCoop.Kitchen
 
         public override void Interact(PlayerAvatar player)
         {
-            game.State.TryServe(out _);   // 결과 문구는 KitchenGame이 Served 이벤트로 알린다
+            // 결과 문구는 KitchenGame이 Served 이벤트로 알리고, 계산서는 ServedBy로 띄운다
+            if (game.State.TryServe(out ServeResult result)) game.NotifyServed(result, player);
         }
     }
 }
