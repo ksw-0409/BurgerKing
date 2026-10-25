@@ -9,6 +9,12 @@ namespace BurgerCoop.Kitchen
         [Header("접시 (병목)")]
         [Min(0)] public int startCleanPlates = 4;
 
+        [Header("손질 재료 (병목)")]
+        [Tooltip("다진 채소를 최대 몇 인분까지 쌓아 둘 수 있는지. 쌓기 1번에 1인분을 쓴다")]
+        [Min(1)] public int maxPrepServings = 4;
+        [Tooltip("시작할 때 이미 다져 둔 인분 수")]
+        [Min(0)] public int startPrepServings = 2;
+
         [Header("손님 주문서")]
         [Tooltip("새 주문서가 생기는 간격 (초)")]
         [Min(1f)] public float ticketInterval = 12f;

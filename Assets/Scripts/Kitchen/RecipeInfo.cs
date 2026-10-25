@@ -8,11 +8,14 @@ namespace BurgerCoop.Kitchen
     {
         public string Name { get; }
         public IReadOnlyList<IngredientType> Ingredients { get; }
+        public PattyDoneness Doneness { get; }
         private readonly int[] prices;   // BurgerGrade 순서(D~S)
 
-        public RecipeInfo(string name, IList<IngredientType> ingredients, int[] pricesDtoS)
+        public RecipeInfo(string name, IList<IngredientType> ingredients, int[] pricesDtoS,
+                          PattyDoneness doneness = PattyDoneness.Medium)
         {
             Name = name;
+            Doneness = doneness;
             var copy = new IngredientType[ingredients.Count];
             ingredients.CopyTo(copy, 0);
             Ingredients = copy;
@@ -24,12 +27,13 @@ namespace BurgerCoop.Kitchen
         public static RecipeInfo From(StackRecipe recipe) => new RecipeInfo(
             recipe.DisplayName, recipe.ingredients,
             new[] { recipe.PriceOf(BurgerGrade.D), recipe.PriceOf(BurgerGrade.C), recipe.PriceOf(BurgerGrade.B),
-                    recipe.PriceOf(BurgerGrade.A), recipe.PriceOf(BurgerGrade.S) });
+                    recipe.PriceOf(BurgerGrade.A), recipe.PriceOf(BurgerGrade.S) },
+            recipe.doneness);
 
         // 메뉴가 비어 있을 때 쓰는 기본 레시피
         public static RecipeInfo Fallback() => new RecipeInfo("기본 버거",
             new[] { IngredientType.Pickle, IngredientType.Patty, IngredientType.Lettuce,
-                    IngredientType.Onion, IngredientType.Cheese, IngredientType.Sauce },
+                    IngredientType.Onion, IngredientType.Cheese, IngredientType.Ketchup },
             new[] { 8, 12, 16, 20, 25 });
     }
 }

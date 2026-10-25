@@ -9,6 +9,7 @@ namespace BurgerCoop.Kitchen
         Ok = 0,
         NoOrderWaiting = 1,   // 그 단계를 기다리는 주문이 없다
         NoCleanPlate = 2,     // 쌓을 주문은 있는데 깨끗한 접시가 없다
+        NoPrep = 3,           // 쌓을 주문은 있는데 다진 채소가 없다
     }
 
     public readonly struct ServeResult
@@ -43,6 +44,9 @@ namespace BurgerCoop.Kitchen
         public int Money { get; private set; }
         public int CleanPlates { get; private set; }
         public int DirtyPlates { get; private set; }
+        public int PrepServings { get; private set; }
+        public int MaxPrepServings { get; }
+        public int PrepMissing => MaxPrepServings - PrepServings;
         public int PendingTickets => tickets.Count;
         public int ServedCount { get; private set; }
         public IReadOnlyList<Order> Orders => orders;
@@ -50,9 +54,12 @@ namespace BurgerCoop.Kitchen
         public event Action Changed;
         public event Action<ServeResult> Served;
 
-        public KitchenState(int startCleanPlates, int maxPendingTickets, PricingRules pricing)
+        public KitchenState(int startCleanPlates, int maxPendingTickets, PricingRules pricing,
+                            int maxPrepServings = 4, int startPrepServings = 4)
         {
             CleanPlates = Math.Max(startCleanPlates, 0);
+            MaxPrepServings = Math.Max(maxPrepServings, 1);
+            PrepServings = Math.Max(0, Math.Min(startPrepServings, MaxPrepServings));
             this.maxPendingTickets = Math.Max(maxPendingTickets, 0);
             this.pricing = pricing ?? PricingRules.Default;
         }
@@ -87,7 +94,7 @@ namespace BurgerCoop.Kitchen
             return false;
         }
 
-        // 2~4) 그 단계를 기다리는 가장 오래된 주문을 선점한다. 쌓기는 깨끗한 접시 1장을 같이 확보한다.
+        // 2~4) 그 단계를 기다리는 가장 오래된 주문을 선점한다. 쌓기는 깨끗한 접시 1장과 다진 채소 1인분을 같이 확보한다.
         // 선점하면 다른 사람이 같은 주문의 같은 단계를 또 하지 못한다.
         public ClaimResult TryClaim(OrderStep step, out Order order)
         {
@@ -99,8 +106,11 @@ namespace BurgerCoop.Kitchen
                 if (step == OrderStep.Stack)
                 {
                     if (CleanPlates <= 0) return ClaimResult.NoCleanPlate;
+                    if (PrepServings <= 0) return ClaimResult.NoPrep;
                     CleanPlates--;
                     o.PlateReserved = true;
+                    PrepServings--;
+                    o.PrepReserved = true;
                 }
 
                 o.Claim(step);
@@ -121,7 +131,7 @@ namespace BurgerCoop.Kitchen
             return true;
         }
 
-        // 선점을 취소한다 (쌓기였다면 확보했던 접시를 돌려준다).
+        // 선점을 취소한다 (쌓기였다면 확보했던 접시와 다진 채소를 돌려준다).
         public bool ReleaseClaim(Order order, OrderStep step)
         {
             if (order == null || !orders.Contains(order) || !order.IsClaimed(step)) return false;
@@ -131,6 +141,11 @@ namespace BurgerCoop.Kitchen
             {
                 order.PlateReserved = false;
                 CleanPlates++;
+            }
+            if (step == OrderStep.Stack && order.PrepReserved)
+            {
+                order.PrepReserved = false;
+                PrepServings = Math.Min(PrepServings + 1, MaxPrepServings);
             }
             Changed?.Invoke();
             return true;
@@ -174,6 +189,17 @@ namespace BurgerCoop.Kitchen
 
             DirtyPlates -= n;
             CleanPlates += n;
+            Changed?.Invoke();
+            return n;
+        }
+
+        // 재료 손질: 다진 인분 수만큼 채운다. 최대치를 넘을 수 없다. 실제로 채운 수를 돌려준다.
+        public int AddPrep(int servings)
+        {
+            int n = Math.Max(0, Math.Min(servings, PrepMissing));
+            if (n == 0) return 0;
+
+            PrepServings += n;
             Changed?.Invoke();
             return n;
         }

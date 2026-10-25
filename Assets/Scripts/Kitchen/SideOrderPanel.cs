@@ -74,7 +74,7 @@ namespace BurgerCoop.Kitchen
             if (style == SideOrderStyle.Label)
             {
                 panel.gameObject.SetActive(false);
-                labelText.text = $"{order.Info.Name}  #{order.Id}";
+                labelText.text = $"{order.Info.Name}  #{order.Id}  {PattyDonenessInfo.NameOf(order.Info.Doneness)}";
                 label.gameObject.SetActive(true);
                 routine = null;
             }

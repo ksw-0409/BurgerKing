@@ -13,6 +13,8 @@ MonoBehaviour:
   m_Name: KitchenSettings
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.KitchenSettings
   startCleanPlates: 4
+  maxPrepServings: 4
+  startPrepServings: 0
   ticketInterval: 12
   maxPendingTickets: 3
   initialTickets: 1

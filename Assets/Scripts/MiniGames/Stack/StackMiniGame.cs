@@ -65,6 +65,7 @@ namespace BurgerCoop.MiniGames
         private void OnChosen(int slotIndex)
         {
             if (!TryPush(slotIndex, out int stackIndex, out var type)) return;
+            if (type == IngredientType.TopBun) { StartCoroutine(FinishRoutine()); return; }   // 윗빵 = 덮고 끝
 
             view.Place(stackIndex, slotIndex, logic.IsMatchAt(stackIndex));
             AfterPush(slotIndex, type);
@@ -74,6 +75,12 @@ namespace BurgerCoop.MiniGames
         private void OnDropped(int slotIndex, Vector2 dropLocal)
         {
             if (!TryPush(slotIndex, out int stackIndex, out var type)) return;
+            if (type == IngredientType.TopBun)
+            {
+                view.ConsumeDrop();                 // 끌던 윗빵은 사라지고, 위에서 윗빵이 떨어지며 덮는다
+                StartCoroutine(FinishRoutine());
+                return;
+            }
 
             view.Place(stackIndex, slotIndex, logic.IsMatchAt(stackIndex), dropLocal);
             AfterPush(slotIndex, type);
@@ -97,7 +104,7 @@ namespace BurgerCoop.MiniGames
             // 쓸 수 있는 재료가 하나도 안 남았는데 레시피가 안 찼으면 그 상태로 끝낸다 (진행 불능 방지)
             if (!logic.IsFinished && !AnyIngredientLeft()) logic.ForceFinish();
 
-            if (logic.IsFinished) StartCoroutine(FinishRoutine());   // 레시피 길이만큼 다 쌓음
+            if (logic.IsFinished) StartCoroutine(FinishRoutine());
         }
 
         private bool AnyIngredientLeft()

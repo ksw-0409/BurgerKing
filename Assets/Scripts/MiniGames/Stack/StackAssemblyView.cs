@@ -433,6 +433,9 @@ namespace BurgerCoop.MiniGames
             StartCoroutine(SnapRoutine(stackIndex, slots[slotIndex], matchesRecipe, dropLocal));
         }
 
+        // 접시에 재료를 놓지 않고 드롭만 받아들인다 (윗빵: 끌던 복제본을 지우고 PlayFinish가 덮는 연출을 맡는다).
+        public void ConsumeDrop() => dropConsumed = true;
+
         // 시간 초과 등으로 못 쌓은 주문서 칸을 불일치로 표시한다.
         public void MarkMissing(int stackedCount)
         {

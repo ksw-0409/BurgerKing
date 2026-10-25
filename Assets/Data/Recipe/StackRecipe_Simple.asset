@@ -14,9 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.MiniGames.StackRecipe
   displayName: "\uC2EC\uD50C \uBC84\uAC70"
   orderWeight: 1
+  doneness: 1
   priceD: 8
   priceC: 12
   priceB: 16
   priceA: 20
   priceS: 25
-  ingredients: 01000000020000000400000005000000
+  ingredients: 01000000020000000400000006000000

@@ -58,6 +58,7 @@ namespace BurgerCoop.MiniGames
 
         public PattyRoundOutcome GetOutcome(int round) => outcomes[round];
 
+        // 라운드 수와 상관없이 3점 만점으로 환산한다 (레어 1라운드 성공 = 3, 미디엄 1/2 성공 = 2)
         public int Stars
         {
             get
@@ -65,7 +66,7 @@ namespace BurgerCoop.MiniGames
                 int count = 0;
                 foreach (var o in outcomes)
                     if (o == PattyRoundOutcome.Success || o == PattyRoundOutcome.Perfect) count++;
-                return count;
+                return rounds > 0 ? (int)Math.Round(count * 3.0 / rounds, MidpointRounding.AwayFromZero) : 0;
             }
         }
 

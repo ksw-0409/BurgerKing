@@ -49,10 +49,12 @@ namespace BurgerCoop.MiniGames.Editor
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("재료 추가 (클릭하면 맨 위에 쌓임)", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("윗빵은 넣지 않는다. 쌓기에서 마지막에 윗빵을 덮으면 끝난다", EditorStyles.miniLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
                 foreach (IngredientType type in Enum.GetValues(typeof(IngredientType)))
                 {
+                    if (!IngredientVisuals.IsRecipeIngredient(type)) continue;
                     var color = ColorOf(type);
                     var prev = GUI.backgroundColor;
                     GUI.backgroundColor = color;

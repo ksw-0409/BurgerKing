@@ -7,6 +7,7 @@ namespace BurgerCoop.MiniGames
         Patty = 2,
         Stack = 3,
         Dish = 4,
+        Prep = 5,
     }
 
     // 메인씬에서 각 플레이어가 무엇을 하고 있는지 동기화하기 위한 상태값.
@@ -19,5 +20,6 @@ namespace BurgerCoop.MiniGames
         PlayingStack = 4,
         Washing = 5,
         Serving = 6,
+        Chopping = 7,
     }
 }

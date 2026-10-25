@@ -17,6 +17,7 @@ namespace BurgerCoop.Kitchen
         [SerializeField] private GameObject pattyPrefab;
         [SerializeField] private GameObject stackPrefab;
         [SerializeField] private GameObject dishPrefab;
+        [SerializeField] private GameObject prepPrefab;
 
         private System.Random random;
         private float ticketTimer;
@@ -28,6 +29,7 @@ namespace BurgerCoop.Kitchen
         public GameObject PattyPrefab => pattyPrefab;
         public GameObject StackPrefab => stackPrefab;
         public GameObject DishPrefab => dishPrefab;
+        public GameObject PrepPrefab => prepPrefab;
 
         // 짧은 안내 문구 (HUD가 구독)
         public event Action<string> Message;
@@ -47,7 +49,8 @@ namespace BurgerCoop.Kitchen
 
         private void Awake()
         {
-            State = new KitchenState(settings.startCleanPlates, settings.maxPendingTickets, settings.ToPricing());
+            State = new KitchenState(settings.startCleanPlates, settings.maxPendingTickets, settings.ToPricing(),
+                                     settings.maxPrepServings, settings.startPrepServings);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
             ticketTimer = 0f;
 

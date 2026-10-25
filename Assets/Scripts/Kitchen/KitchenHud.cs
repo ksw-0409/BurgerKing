@@ -63,7 +63,7 @@ namespace BurgerCoop.Kitchen
             if (game.Session.CanLeave)
             {
                 promptText.text = "";
-                hintText.text = "[ESC] LEAVE  (CLEANED PLATES ARE KEPT)";
+                hintText.text = "[ESC] LEAVE  (PROGRESS IS KEPT)";
                 return;
             }
 
@@ -92,7 +92,7 @@ namespace BurgerCoop.Kitchen
         {
             var s = game.State;
             moneyText.text = $"MONEY  {s.Money}";
-            platesText.text = $"PLATES  CLEAN {s.CleanPlates}   DIRTY {s.DirtyPlates}";
+            platesText.text = $"PLATES  CLEAN {s.CleanPlates}   DIRTY {s.DirtyPlates}   VEGGIES {s.PrepServings}/{s.MaxPrepServings}";
             ticketsText.text = $"TICKETS WAITING  {s.PendingTickets}";
 
             builder.Clear();

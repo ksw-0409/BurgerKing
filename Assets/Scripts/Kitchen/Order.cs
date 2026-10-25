@@ -23,6 +23,7 @@ namespace BurgerCoop.Kitchen
         public RecipeInfo Info { get; }
         public IReadOnlyList<IngredientType> Recipe => Info.Ingredients;
         public bool PlateReserved { get; internal set; }         // 쌓기에 쓸 깨끗한 접시를 확보했는지
+        public bool PrepReserved { get; internal set; }          // 쌓기에 쓸 다진 채소 1인분을 확보했는지
 
         public Order(int id, RecipeInfo info)
         {

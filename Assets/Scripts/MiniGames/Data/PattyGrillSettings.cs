@@ -5,6 +5,7 @@ namespace BurgerCoop.MiniGames
     [CreateAssetMenu(menuName = "BurgerCoop/MiniGames/Patty Grill Settings", fileName = "PattyGrillSettings")]
     public class PattyGrillSettings : ScriptableObject
     {
+        [Tooltip("레시피 굽기가 주어지지 않았을 때(테스트 씬) 쓰는 기본 라운드 수. 주방에서는 레시피 굽기(레어 1 / 미디엄 2 / 웰던 3)를 따른다")]
         [Min(1)] public int rounds = 3;
 
         [Header("회전 속도")]
@@ -21,10 +22,6 @@ namespace BurgerCoop.MiniGames
         [Range(0f, 300f)] public float minZoneStartAngle = 100f;
         [Tooltip("성공 구간 끝과 360도 사이에 반드시 남길 여유 각도")]
         [Range(0f, 60f)] public float endMargin = 10f;
-
-        [Header("패티 뒤집기")]
-        [Tooltip("이 번호의 라운드(1부터)가 끝나면 패티를 뒤집는다. 0이면 뒤집지 않음. 뒤집은 뒤에는 반대쪽 면이 다시 생고기 상태로 시작")]
-        [Min(0)] public int flipAfterRound = 2;
 
         [Header("연출 타이밍 (초)")]
         [Min(0f)] public float preRoundDelay = 0.05f;

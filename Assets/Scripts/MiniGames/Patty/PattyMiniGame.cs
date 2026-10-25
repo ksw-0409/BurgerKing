@@ -17,6 +17,8 @@ namespace BurgerCoop.MiniGames
         private bool pressRequested;
         private int seedOverride;
         private bool hasSeedOverride;
+        private PattyDoneness donenessOverride;
+        private bool hasDonenessOverride;
 
         public MiniGameType Type => MiniGameType.Patty;
         public event Action<MiniGameResult> Completed;
@@ -28,17 +30,26 @@ namespace BurgerCoop.MiniGames
             hasSeedOverride = true;
         }
 
+        // 주문 레시피의 굽기. Begin 전에 호출한다. 레어 1번 / 미디엄 2번 / 웰던 3번 굽는다.
+        public void SetDoneness(PattyDoneness doneness)
+        {
+            donenessOverride = doneness;
+            hasDonenessOverride = true;
+        }
+
+        private int Rounds => hasDonenessOverride ? PattyDonenessInfo.Rounds(donenessOverride) : settings.rounds;
+
         public void Begin()
         {
             int seed = hasSeedOverride ? seedOverride
                      : useFixedSeed ? fixedSeed
                      : Environment.TickCount;
 
-            logic = new PattyGrillLogic(settings.rounds, settings.baseAngularSpeed,
+            logic = new PattyGrillLogic(Rounds, settings.baseAngularSpeed,
                 settings.speedMultiplierPerRound, settings.zoneHalfWidth, settings.perfectHalfWidth,
                 settings.minZoneStartAngle, settings.endMargin, seed);
 
-            view.ResetAll();
+            view.ResetAll(Rounds);
             pressRequested = false;
             input.Pressed += OnPressed;
             StartCoroutine(Flow());
@@ -105,19 +116,23 @@ namespace BurgerCoop.MiniGames
             Completed?.Invoke(result);
         }
 
-        private bool FlipEnabled => settings.flipAfterRound > 0 && settings.flipAfterRound < settings.rounds;
+        // 마지막 라운드 직전에 뒤집는다 (레어 = 안 뒤집음, 미디엄 = 1라운드 후, 웰던 = 2라운드 후).
+        // 뒤집은 뒤에는 반대쪽 면이 다시 생고기 상태로 시작한다.
+        private int FlipAfterRound => Rounds - 1;
 
-        private bool IsFlipRound(int roundIndex) => FlipEnabled && roundIndex == settings.flipAfterRound - 1;
+        private bool FlipEnabled => FlipAfterRound > 0;
+
+        private bool IsFlipRound(int roundIndex) => FlipEnabled && roundIndex == FlipAfterRound - 1;
 
         // 현재 면에서 지금까지 성공한 비율(익은 정도)과 탄 라운드가 있는지 계산한다.
         private void GetSideStatus(int roundIndex, out float progress, out bool burnt)
         {
             int sideStart = 0;
-            int sideEnd = settings.rounds;
+            int sideEnd = Rounds;
             if (FlipEnabled)
             {
-                if (roundIndex < settings.flipAfterRound) sideEnd = settings.flipAfterRound;
-                else sideStart = settings.flipAfterRound;
+                if (roundIndex < FlipAfterRound) sideEnd = FlipAfterRound;
+                else sideStart = FlipAfterRound;
             }
 
             int successes = 0;

@@ -28,7 +28,7 @@ namespace BurgerCoop.Kitchen
         public void Fill(Order order)
         {
             var info = order.Info;
-            titleText.text = $"{info.Name}  #{order.Id}";
+            titleText.text = $"{info.Name} ({PattyDonenessInfo.NameOf(info.Doneness)})  #{order.Id}";
             priceText.text = $"D {info.PriceOf(BurgerGrade.D)}   C {info.PriceOf(BurgerGrade.C)}   B {info.PriceOf(BurgerGrade.B)}   " +
                              $"A {info.PriceOf(BurgerGrade.A)}   S {info.PriceOf(BurgerGrade.S)}";
 
@@ -38,17 +38,20 @@ namespace BurgerCoop.Kitchen
                 if (child != rowTemplate) Destroy(child);
             }
 
-            // 맨 위 재료부터 아래로 (쌓는 순서의 거꾸로 = 완성된 버거를 옆에서 본 모습)
+            // 맨 위 재료부터 아래로 (쌓는 순서의 거꾸로 = 완성된 버거를 옆에서 본 모습). 맨 위는 항상 윗빵.
+            AddRow(IngredientType.TopBun);
             IReadOnlyList<IngredientType> list = info.Ingredients;
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                var row = Instantiate(rowTemplate, rowsRoot);
-                row.SetActive(true);
-                row.transform.Find("Chip").GetComponent<Image>().color = IngredientVisuals.ColorOf(list[i]);
-                row.transform.Find("Name").GetComponent<Text>().text = IngredientVisuals.NameOf(list[i]);
-            }
+            for (int i = list.Count - 1; i >= 0; i--) AddRow(list[i]);
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(Rect);
+        }
+
+        private void AddRow(IngredientType type)
+        {
+            var row = Instantiate(rowTemplate, rowsRoot);
+            row.SetActive(true);
+            row.transform.Find("Chip").GetComponent<Image>().color = IngredientVisuals.ColorOf(type);
+            row.transform.Find("Name").GetComponent<Text>().text = IngredientVisuals.NameOf(type);
         }
     }
 }

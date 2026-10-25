@@ -44,14 +44,19 @@ namespace BurgerCoop.MiniGames
         [Header("별")]
         [SerializeField] private StarPopView starPop;
 
-        public void ResetAll()
+        // rounds: 이번에 굽는 횟수. 그보다 많은 라운드 점은 숨긴다.
+        public void ResetAll(int rounds)
         {
             HideGauge();
             SetNeedle(0f);
             pattyImage.color = rawColor;
             pattyRect.localScale = Vector3.one;
             pattyRect.anchoredPosition = Vector2.zero;
-            foreach (var d in roundDots) d.color = dotPendingColor;
+            for (int i = 0; i < roundDots.Length; i++)
+            {
+                roundDots[i].color = dotPendingColor;
+                roundDots[i].gameObject.SetActive(i < rounds);
+            }
             starPop.Hide();
         }
 

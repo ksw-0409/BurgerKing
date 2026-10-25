@@ -8,6 +8,8 @@ namespace BurgerCoop.MiniGames
         Lettuce = 2,
         Onion = 3,
         Cheese = 4,
-        Sauce = 5,
+        Ketchup = 5,
+        Mustard = 6,
+        TopBun = 7,    // 레시피에 넣지 않는 마무리 재료. 쌓기에서 이걸 덮으면 끝난다
     }
 }

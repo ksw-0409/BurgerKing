@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace BurgerCoop.MiniGames
 {
     // 유니티 의존이 없는 순수 로직. 쌓은 재료와 레시피의 편집거리(Levenshtein)로 별을 정한다.
-    // 틀린 재료도 막지 않고 전부 쌓이며, 쌓은 개수가 레시피 길이에 도달하거나 시간이 다 되면 끝난다.
+    // 틀린 재료도 막지 않고 전부 쌓이며(레시피보다 많이 쌓아도 된다), 윗빵을 덮거나 시간이 다 되면 끝난다.
+    // 윗빵은 스택에 들어가지 않으므로 채점은 윗빵 아래 재료와 레시피만 비교한다.
     public class StackAssemblyLogic
     {
         private readonly IngredientType[] recipe;
@@ -19,6 +20,7 @@ namespace BurgerCoop.MiniGames
         public int Count => stack.Count;
         public bool IsFinished { get; private set; }
         public bool TimedOut { get; private set; }
+        public bool Covered { get; private set; }   // 윗빵을 덮어서 끝났는지
         public float TimeRemaining01 => timeLimit <= 0f ? 1f : Math.Max(0f, 1f - elapsed / timeLimit);
 
         public StackAssemblyLogic(IList<IngredientType> recipe, float timeLimit,
@@ -49,13 +51,19 @@ namespace BurgerCoop.MiniGames
         public bool IsAvailable(IngredientType type) =>
             !useLimits.TryGetValue(type, out int limit) || UsesOf(type) < limit;
 
-        // 끝났거나, 이미 가득 찼거나, 사용 횟수를 다 쓴 재료면 false
+        // 끝났거나, 사용 횟수를 다 쓴 재료면 false. 윗빵은 쌓지 않고 덮으면서 끝낸다.
         public bool Push(IngredientType type)
         {
             if (IsFinished || !IsAvailable(type)) return false;
 
+            if (type == IngredientType.TopBun)
+            {
+                Covered = true;
+                IsFinished = true;
+                return true;
+            }
+
             stack.Add(type);
-            if (stack.Count >= recipe.Length) IsFinished = true;
             return true;
         }
 
