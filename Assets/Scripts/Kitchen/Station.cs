@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -10,7 +11,8 @@ namespace BurgerCoop.Kitchen
         public static readonly List<Station> All = new List<Station>();
 
         [SerializeField] private string label = "STATION";
-        [SerializeField] protected KitchenGame game;
+
+        protected static GameManager Game => GameManager.Instance;
 
         public Transform Anchor => transform;
         public string Label => label;
@@ -20,7 +22,6 @@ namespace BurgerCoop.Kitchen
 
         protected virtual void OnEnable()
         {
-            if (game == null) game = FindFirstObjectByType<KitchenGame>();
             All.Add(this);
         }
         protected virtual void OnDisable() => All.Remove(this);

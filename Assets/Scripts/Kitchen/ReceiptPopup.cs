@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using System.Collections;
 using BurgerCoop.MiniGames;
 using UnityEngine;
@@ -7,7 +8,6 @@ namespace BurgerCoop.Kitchen
     // 서빙하면 계산서가 3시 방향에서 가운데로 날아와 잠깐 보이고 12시 방향으로 사라진다.
     public class ReceiptPopup : MonoBehaviour
     {
-        [SerializeField] private KitchenGame game;
         [SerializeField] private ReceiptView receiptPrefab;
 
         [Header("위치 / 크기")]
@@ -42,12 +42,12 @@ namespace BurgerCoop.Kitchen
 
         private void Start()
         {
-            if (game != null) game.ServedBy += Show;
+            if (GameManager.Instance != null) GameManager.Instance.ServedBy += Show;
         }
 
         private void OnDestroy()
         {
-            if (game != null) game.ServedBy -= Show;
+            if (GameManager.Instance != null) GameManager.Instance.ServedBy -= Show;
             Unfreeze();
         }
 

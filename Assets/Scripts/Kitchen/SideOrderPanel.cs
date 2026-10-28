@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using System.Collections;
 using BurgerCoop.MiniGames;
 using UnityEngine;
@@ -15,7 +16,6 @@ namespace BurgerCoop.Kitchen
     // Label은 12시 상단에 "버거 이름  #3"만, Ticket은 오른쪽에 OrderTicket 프리팹 전체를 띄운다.
     public class SideOrderPanel : MonoBehaviour
     {
-        [SerializeField] private KitchenGame game;
         [SerializeField] private OrderTicketView ticketPrefab;
 
         [Header("전체 주문서 (Ticket)")]
@@ -52,12 +52,12 @@ namespace BurgerCoop.Kitchen
 
         private void Start()
         {
-            if (game != null) game.SideOrderChanged += OnChanged;
+            if (GameManager.Instance != null) GameManager.Instance.SideOrderChanged += OnChanged;
         }
 
         private void OnDestroy()
         {
-            if (game != null) game.SideOrderChanged -= OnChanged;
+            if (GameManager.Instance != null) GameManager.Instance.SideOrderChanged -= OnChanged;
         }
 
         private void OnChanged(Order order, SideOrderStyle style)

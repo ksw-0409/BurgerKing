@@ -53,13 +53,15 @@ Assets/
 │  ├─ MiniGame_Dish     설거지 미니게임
 │  └─ ResultScene       결과 화면
 └─ Scripts/
+   ├─ Core/       게임 총괄 (GameManager 싱글톤, KitchenState)
    ├─ Kitchen/    주방 로직 (주문, 스테이션, 플레이어, HUD, 가격/등급)
    └─ MiniGames/  미니게임 (Bun, Patty, Stack, Dish, 공통 모듈)
 ```
 
 ## 코드 구성
 
-- `Kitchen/KitchenGame` — 한 판의 주방 상태와 주문 생성 관리
+- `Core/GameManager` — 한 판을 총괄하는 싱글톤 (`GameManager.Instance`). KitchenState 생성, 주문서 생성, 연출 이벤트
+- `Core/KitchenState` — 주방의 모든 게임 상태와 규칙 (Unity 비의존, 상태 변경은 명령 메서드로만)
 - `Kitchen/Station` — 상호작용 가능한 스테이션의 기반 클래스 (`MiniGameStation`, `OrderStation`, `ServeStation`)
 - `MiniGames/IMiniGame`, `MiniGameHost` — 미니게임 공통 인터페이스와 실행 호스트
 - 각 미니게임은 `Logic`(순수 로직) / `View`(표시) / `Settings`(밸런스 값)로 분리

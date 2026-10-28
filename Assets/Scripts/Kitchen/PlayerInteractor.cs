@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -7,7 +8,7 @@ namespace BurgerCoop.Kitchen
     [RequireComponent(typeof(PlayerAvatar))]
     public class PlayerInteractor : MonoBehaviour
     {
-        [SerializeField] private KitchenGame game;
+        private static GameManager Game => GameManager.Instance;
 
         private PlayerAvatar avatar;
         private InputAction interact;
@@ -20,7 +21,6 @@ namespace BurgerCoop.Kitchen
         private void Awake()
         {
             avatar = GetComponent<PlayerAvatar>();
-            if (game == null) game = FindFirstObjectByType<KitchenGame>();   // 코드로 스폰한 플레이어용
             interact = new InputAction("Interact", InputActionType.Button, "<Keyboard>/space");
             interact.performed += OnInteract;
         }
@@ -37,7 +37,7 @@ namespace BurgerCoop.Kitchen
         private void Update()
         {
             // 미니게임 중이거나 막 끝난 직후에는 대상을 잡지 않는다 (Space가 겹치는 문제 방지)
-            if (avatar.MovementLocked || game.Session.IsBlocked)
+            if (avatar.MovementLocked || Game.Session.IsBlocked)
             {
                 Target = null;
                 TargetAvailable = false;
@@ -45,7 +45,7 @@ namespace BurgerCoop.Kitchen
                 return;
             }
 
-            float range = game.Settings.interactRange;
+            float range = Game.Settings.interactRange;
             Station nearest = null;
             float best = float.MaxValue;
             Vector2 here = transform.position;
@@ -71,10 +71,10 @@ namespace BurgerCoop.Kitchen
 
         private void OnInteract(InputAction.CallbackContext _)
         {
-            if (Target == null || avatar.MovementLocked || game.Session.IsBlocked) return;
+            if (Target == null || avatar.MovementLocked || Game.Session.IsBlocked) return;
 
             if (TargetAvailable) Target.Interact(avatar);
-            else if (!string.IsNullOrEmpty(TargetReason)) game.Notify(TargetReason);
+            else if (!string.IsNullOrEmpty(TargetReason)) Game.Notify(TargetReason);
         }
     }
 }

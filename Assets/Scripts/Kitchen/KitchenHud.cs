@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,7 +8,7 @@ namespace BurgerCoop.Kitchen
     // 상태를 화면에 보여주기만 한다. TMP/한글 폰트가 아직 없어서 영문 짧은 라벨과 숫자로 표시한다.
     public class KitchenHud : MonoBehaviour
     {
-        [SerializeField] private KitchenGame game;
+        private static GameManager Game => GameManager.Instance;
         [SerializeField] private PlayerInteractor interactor;
 
         [Header("텍스트")]
@@ -29,16 +30,16 @@ namespace BurgerCoop.Kitchen
 
         private void Start()
         {
-            game.State.Changed += Refresh;
-            game.Message += ShowMessage;
+            Game.State.Changed += Refresh;
+            Game.Message += ShowMessage;
             messageText.text = "";
             Refresh();
         }
 
         private void OnDestroy()
         {
-            if (game != null && game.State != null) game.State.Changed -= Refresh;
-            if (game != null) game.Message -= ShowMessage;
+            if (Game != null && Game.State != null) Game.State.Changed -= Refresh;
+            if (Game != null) Game.Message -= ShowMessage;
         }
 
         private void Update()
@@ -60,14 +61,14 @@ namespace BurgerCoop.Kitchen
 
         private void UpdatePrompt()
         {
-            if (game.Session.CanLeave)
+            if (Game.Session.CanLeave)
             {
                 promptText.text = "";
                 hintText.text = "[ESC] LEAVE  (PROGRESS IS KEPT)";
                 return;
             }
 
-            hintText.text = game.Session.IsPlaying ? "" : "WASD MOVE   SPACE INTERACT";
+            hintText.text = Game.Session.IsPlaying ? "" : "WASD MOVE   SPACE INTERACT";
 
             var target = interactor.Target;
             if (target == null)
@@ -90,7 +91,7 @@ namespace BurgerCoop.Kitchen
 
         private void Refresh()
         {
-            var s = game.State;
+            var s = Game.State;
             moneyText.text = $"MONEY  {s.Money}";
             platesText.text = $"PLATES  CLEAN {s.CleanPlates}   DIRTY {s.DirtyPlates}   VEGGIES {s.PrepServings}/{s.MaxPrepServings}";
             ticketsText.text = $"TICKETS WAITING  {s.PendingTickets}";

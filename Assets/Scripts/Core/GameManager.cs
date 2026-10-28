@@ -1,14 +1,19 @@
 using System;
 using System.Collections.Generic;
+using BurgerCoop.Kitchen;
 using BurgerCoop.MiniGames;
 using UnityEngine;
 
-namespace BurgerCoop.Kitchen
+namespace BurgerCoop.Core
 {
-    // 한 판의 주방. KitchenState를 들고 있고, 손님 주문서를 일정 간격으로 만든다.
-    // 장소/HUD/플레이어는 이 객체를 통해 상태와 미니게임 프리팹에 접근한다.
-    public class KitchenGame : MonoBehaviour
+    // 한 판의 주방을 총괄하는 싱글톤. KitchenState를 들고 있고, 손님 주문서를 일정 간격으로 만든다.
+    // 장소/HUD/플레이어는 GameManager.Instance를 통해 상태와 미니게임 프리팹에 접근한다.
+    // 다른 스크립트의 Awake보다 먼저 Instance가 잡히도록 실행 순서를 앞당긴다.
+    [DefaultExecutionOrder(-100)]
+    public class GameManager : MonoBehaviour
     {
+        public static GameManager Instance { get; private set; }
+
         [SerializeField] private KitchenSettings settings;
         [SerializeField] private MiniGameSession session;
 
@@ -47,8 +52,20 @@ namespace BurgerCoop.Kitchen
         public event Action<ServeResult, PlayerAvatar> ServedBy;
         public void NotifyServed(ServeResult result, PlayerAvatar player) => ServedBy?.Invoke(result, player);
 
+        // Domain Reload를 끈 상태(Enter Play Mode Options)에서도 이전 플레이의 Instance가 남지 않게 한다.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Instance = null;
+
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Debug.LogWarning("GameManager가 씬에 둘 이상 있어 나중 것을 제거합니다.", this);
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+
             State = new KitchenState(settings.startCleanPlates, settings.maxPendingTickets, settings.ToPricing(),
                                      settings.maxPrepServings, settings.startPrepServings);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
@@ -57,6 +74,11 @@ namespace BurgerCoop.Kitchen
             for (int i = 0; i < settings.initialTickets; i++) State.AddTicket(PickRecipe());
 
             State.Served += result => Notify($"SERVED #{result.OrderId}  GRADE {result.Grade}  +{result.Payout}");
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void Update()

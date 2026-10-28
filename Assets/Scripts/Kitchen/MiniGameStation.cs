@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using System;
 using System.Collections.Generic;
 using BurgerCoop.MiniGames;
@@ -16,7 +17,7 @@ namespace BurgerCoop.Kitchen
 
         public override bool CanInteract(PlayerAvatar player, out string reason)
         {
-            var state = game.State;
+            var state = Game.State;
             reason = null;
 
             switch (kind)
@@ -46,9 +47,9 @@ namespace BurgerCoop.Kitchen
         {
             switch (kind)
             {
-                case Kind.Bun: RunStep(player, OrderStep.Bun, game.BunPrefab, PlayerActivity.PlayingBun, null); break;
+                case Kind.Bun: RunStep(player, OrderStep.Bun, Game.BunPrefab, PlayerActivity.PlayingBun, null); break;
                 case Kind.Patty:
-                    RunStep(player, OrderStep.Patty, game.PattyPrefab, PlayerActivity.PlayingPatty,
+                    RunStep(player, OrderStep.Patty, Game.PattyPrefab, PlayerActivity.PlayingPatty,
                         (g, order) => ((PattyMiniGame)g).SetDoneness(order.Info.Doneness));   // 레시피 굽기만큼 굽는다
                     break;
                 case Kind.Stack: RunStack(player); break;
@@ -61,80 +62,80 @@ namespace BurgerCoop.Kitchen
         private void RunStep(PlayerAvatar player, OrderStep step, GameObject prefab, PlayerActivity activity,
                              Action<IMiniGame, Order> configure)
         {
-            if (game.State.TryClaim(step, out Order order) != ClaimResult.Ok) return;
+            if (Game.State.TryClaim(step, out Order order) != ClaimResult.Ok) return;
 
             Action<IMiniGame> configureGame = configure == null ? null : g => configure(g, order);
-            bool started = game.Session.Begin(prefab, player, activity, configureGame, result =>
+            bool started = Game.Session.Begin(prefab, player, activity, configureGame, result =>
             {
-                game.SetSideOrder(null);
-                game.State.CompleteStep(order, step, result.stars);
-                game.Notify($"#{order.Id} {step.ToString().ToUpper()}  {result.stars}/3 STARS");
+                Game.SetSideOrder(null);
+                Game.State.CompleteStep(order, step, result.stars);
+                Game.Notify($"#{order.Id} {step.ToString().ToUpper()}  {result.stars}/3 STARS");
             });
 
-            if (started) game.SetSideOrder(order);   // 번/패티는 몇 번 주문인지만 띄워 둔다
-            else game.State.ReleaseClaim(order, step);
+            if (started) Game.SetSideOrder(order);   // 번/패티는 몇 번 주문인지만 띄워 둔다
+            else Game.State.ReleaseClaim(order, step);
         }
 
         // 쌓기: 깨끗한 접시 1장과 함께 선점하고, 그 주문의 레시피로 미니게임을 연다.
         private void RunStack(PlayerAvatar player)
         {
-            var claim = game.State.TryClaim(OrderStep.Stack, out Order order);
-            if (claim == ClaimResult.NoCleanPlate) { game.Notify("NO CLEAN PLATE - WASH DISHES"); return; }
-            if (claim == ClaimResult.NoPrep) { game.Notify("NO PREPPED VEGGIES - CHOP FIRST"); return; }
+            var claim = Game.State.TryClaim(OrderStep.Stack, out Order order);
+            if (claim == ClaimResult.NoCleanPlate) { Game.Notify("NO CLEAN PLATE - WASH DISHES"); return; }
+            if (claim == ClaimResult.NoPrep) { Game.Notify("NO PREPPED VEGGIES - CHOP FIRST"); return; }
             if (claim != ClaimResult.Ok) return;
 
-            bool started = game.Session.Begin(game.StackPrefab, player, PlayerActivity.PlayingStack,
+            bool started = Game.Session.Begin(Game.StackPrefab, player, PlayerActivity.PlayingStack,
                 configure: g => ((StackMiniGame)g).SetRecipe(new List<IngredientType>(order.Recipe)),
                 onResult: result =>
                 {
-                    game.SetSideOrder(null);
-                    game.State.CompleteStep(order, OrderStep.Stack, result.stars);
-                    game.Notify($"#{order.Id} STACK  {result.stars}/3 STARS");
+                    Game.SetSideOrder(null);
+                    Game.State.CompleteStep(order, OrderStep.Stack, result.stars);
+                    Game.Notify($"#{order.Id} STACK  {result.stars}/3 STARS");
                 });
 
-            if (started) game.SetSideOrder(order, SideOrderStyle.Ticket);   // 쌓기는 오른쪽에 전체 주문서
-            else game.State.ReleaseClaim(order, OrderStep.Stack);
+            if (started) Game.SetSideOrder(order, SideOrderStyle.Ticket);   // 쌓기는 오른쪽에 전체 주문서
+            else Game.State.ReleaseClaim(order, OrderStep.Stack);
         }
 
         // 설거지: 더러운 접시 수만큼 연다. 끝까지 닦으면 전부, Esc로 나가면 완전히 닦은 접시만큼만 복구한다.
         private void RunDish(PlayerAvatar player)
         {
-            int dirty = game.State.DirtyPlates;
+            int dirty = Game.State.DirtyPlates;
             if (dirty <= 0) return;
 
-            game.Session.Begin(game.DishPrefab, player, PlayerActivity.Washing,
+            Game.Session.Begin(Game.DishPrefab, player, PlayerActivity.Washing,
                 configure: g => ((DishWashMiniGame)g).SetDirtyPlates(dirty),
                 onResult: result =>
                 {
-                    int recovered = game.State.RecoverPlates(result.value);
-                    game.Notify($"WASHED {recovered} PLATE(S)");
+                    int recovered = Game.State.RecoverPlates(result.value);
+                    Game.Notify($"WASHED {recovered} PLATE(S)");
                 },
                 onLeave: g =>
                 {
                     int cleaned = ((DishWashMiniGame)g).PlatesCleaned;
-                    int recovered = game.State.RecoverPlates(cleaned);
-                    game.Notify(recovered > 0 ? $"WASHED {recovered} PLATE(S), {game.State.DirtyPlates} LEFT" : "LEFT THE SINK");
+                    int recovered = Game.State.RecoverPlates(cleaned);
+                    Game.Notify(recovered > 0 ? $"WASHED {recovered} PLATE(S), {Game.State.DirtyPlates} LEFT" : "LEFT THE SINK");
                 });
         }
 
         // 재료 손질: 비어 있는 인분 수만큼 다진다. 끝까지 하면 전부, Esc로 나가면 다 다진 인분만큼만 채운다.
         private void RunPrep(PlayerAvatar player)
         {
-            int missing = game.State.PrepMissing;
+            int missing = Game.State.PrepMissing;
             if (missing <= 0) return;
 
-            game.Session.Begin(game.PrepPrefab, player, PlayerActivity.Chopping,
+            Game.Session.Begin(Game.PrepPrefab, player, PlayerActivity.Chopping,
                 configure: g => ((PrepChopMiniGame)g).SetServings(missing),
                 onResult: result =>
                 {
-                    int added = game.State.AddPrep(result.value);
-                    game.Notify($"CHOPPED {added} SERVING(S)");
+                    int added = Game.State.AddPrep(result.value);
+                    Game.Notify($"CHOPPED {added} SERVING(S)");
                 },
                 onLeave: g =>
                 {
                     int done = ((PrepChopMiniGame)g).ServingsDone;
-                    int added = game.State.AddPrep(done);
-                    game.Notify(added > 0 ? $"CHOPPED {added} SERVING(S)" : "LEFT THE CUTTING BOARD");
+                    int added = Game.State.AddPrep(done);
+                    Game.Notify(added > 0 ? $"CHOPPED {added} SERVING(S)" : "LEFT THE CUTTING BOARD");
                 });
         }
     }

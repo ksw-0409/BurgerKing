@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using System.Collections;
 using BurgerCoop.MiniGames;
 using UnityEngine;
@@ -8,7 +9,6 @@ namespace BurgerCoop.Kitchen
     // 주문서 모양은 OrderTicket 프리팹(OrderTicketView)이고, 이 컴포넌트는 그걸 띄우는 모션만 맡는다. Canvas 아래의 빈 오브젝트에 붙인다.
     public class OrderTicketPopup : MonoBehaviour
     {
-        [SerializeField] private KitchenGame game;
         [SerializeField] private OrderTicketView ticketPrefab;
 
         [Header("위치 / 크기")]
@@ -48,12 +48,12 @@ namespace BurgerCoop.Kitchen
 
         private void Start()
         {
-            if (game != null) game.OrderTaken += Show;
+            if (GameManager.Instance != null) GameManager.Instance.OrderTaken += Show;
         }
 
         private void OnDestroy()
         {
-            if (game != null) game.OrderTaken -= Show;
+            if (GameManager.Instance != null) GameManager.Instance.OrderTaken -= Show;
             Unfreeze();
         }
 

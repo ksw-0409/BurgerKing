@@ -1,8 +1,9 @@
 using System;
 using System.Collections.Generic;
+using BurgerCoop.Kitchen;
 using BurgerCoop.MiniGames;
 
-namespace BurgerCoop.Kitchen
+namespace BurgerCoop.Core
 {
     public enum ClaimResult
     {

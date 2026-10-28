@@ -114,7 +114,7 @@ FullSnapshot {
 2. **선점에 플레이어 기록** — `Order.claimed[]`를 bool → playerId로. 접속이 끊긴 플레이어의 선점은 `ReleaseClaim`으로 풀고 접시/손질을 돌려준다.
 3. **장소 점유** — 장소 하나에 한 명만(설거지통/도마를 둘이 같이 못 씀). 서버가 `stationId → playerId`를 관리. 이게 협동 병목을 더 살린다.
 4. **응답 대기** — 지금은 Space 즉시 미니게임이 뜬다. 멀티에서는 `InteractResult(Ok)`를 받은 뒤 `MiniGameSession.Begin`. 대기 중엔 이동만 잠그고 아주 짧은 로딩 표시. (호스트 LAN/Relay면 수십 ms라 체감 거의 없음)
-5. **주문서 타이머와 랜덤은 서버만** — `KitchenGame.Update`의 `ticketTimer`/`PickRecipe`는 서버에서만 돌고, 클라는 `TicketAdded`만 받는다.
+5. **주문서 타이머와 랜덤은 서버만** — `GameManager.Update`의 `ticketTimer`/`PickRecipe`는 서버에서만 돌고, 클라는 `TicketAdded`만 받는다.
 6. **상태 반영** — 클라는 이벤트로 로컬 `KitchenState` 복사본을 갱신하고 `Changed`를 쏜다 → 기존 HUD/주문서 팝업/계산서는 그대로 동작.
 7. **다른 플레이어 표시** — `PlayerSnapshot`을 받아 원격 아바타를 보간 이동. 머리 위에 `PlayerActivity` 아이콘(굽는 중, 설거지 중…).
 8. **설거지/손질 진행 공유** — 이미 있는 `ProgressChanged` 이벤트를 구독해 `MiniGameProgress`로 보낸다 → 다른 사람이 장소 위 게이지를 본다.
