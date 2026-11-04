@@ -120,3 +120,57 @@
   - 쌓기에서 케첩·머스타드 드래그, 윗빵 덮기
   - 다지기 칼/부스러기 연출, 연타 난이도(1인분당 횟수)
 - ⬜ CHOP 장소 색이 STACK과 비슷한 초록 → 필요하면 `Station_Prep/Body` 색 변경
+
+
+## 2026-11-04 Main 씬 주방 타일 배치 (1920x1080)
+
+`Assets/Art/BackGround/example.png` 배치를 Main 씬 Tilemap으로 구성했다.
+
+### 변경 내용
+- 타일 임포트 설정(`floor`, `tile_*`): Point 필터, PPU 32, 좌측 하단 피벗, 압축 없음. `example.png`는 그대로 둔다.
+- 새 파일 `Assets/Scripts/Kitchen/Editor/KitchenTilemapBuilder.cs`, 메뉴 `Tools/Kitchen/Build Tilemap`. 다시 실행하면 Grid를 지우고 새로 만든다.
+- 새 폴더 `Assets/Art/BackGround/Tiles/`: 타일 에셋 21개
+- `Assets/Scenes/Main.unity`
+  - `World` 아래 `Grid` 추가, 임시 `Floor`, `Wall_*` 제거
+  - 카메라 size 5.625, MSAA 끔
+  - 스테이션 7개를 대응 타일 위치로 이동, `Body`/`Label` 비활성화(Order만 `Label` 유지)
+  - Player 시작 위치 (0,0) -> (-4,0). 원래 위치는 가운데 기둥 안이다.
+
+### 화면 맞춤
+- 3배 고정, 한 칸 96px. 예시 19칸 x 9.5칸에 바닥 2줄을 추가하고 좌우에 벽을 반 칸씩 보이게 했다.
+- 맨 위 벽 윗면이 화면 기준 24px 잘린다.
+
+### 계획과 달라진 점
+- 조리대를 Tilemap 하나(Individual 정렬)로 만들면 정렬 방향과 상관없이 벽 타일이 다른 타일 아래에 그려졌다. 원인은 확인하지 못했다.
+- 줄마다 Tilemap을 두고(`Tilemap_Counters_00`~`10`) sorting order로 순서를 고정했다. 충돌은 렌더러 없는 `Tilemap_Collision`에 모았다.
+- 타일을 직접 고칠 때는 `Tilemap_Counters_*`와 `Tilemap_Collision`을 함께 수정해야 한다.
+
+### 확인한 것
+- 컴파일 및 콘솔 오류, 경고 없음
+- 1920x1080 카메라 캡처: 화면이 꽉 차고 타일 순서, 앞면 겹침이 예시와 일치
+- 플레이 모드(Rigidbody 속도와 위치 지정): 기둥 아래 통로 통과, 기둥, 위아래 벽, 왼쪽 타일에서 막힘
+- 스테이션 7곳 모두 앞에 서면 대상으로 잡힘
+
+### 확인하지 못한 것, 알려진 문제
+- 실제 키보드 입력(WASD, Space)과 미니게임 진입은 테스트하지 않았다.
+- 카메라 캡처에는 Canvas UI가 나오지 않아, HUD와 타일이 겹치는지 보지 못했다.
+- 첫 테스트에서 Bun 앞(2, 3.9)의 대상이 Dish로 한 번 기록되었다. 재시험 4회는 모두 Bun으로 정상이었고, 원인은 확인하지 못했다.
+- Order 스테이션은 대응 타일이 없어 왼쪽 위 벽에 임시로 두었다. 위치 결정이 필요하다.
+- 재료, 소스, 쓰레기통, 패싱, 접시 타일은 그림과 충돌만 있고 기능은 연결하지 않았다.
+- 플레이어가 항상 타일 위에 그려져 아랫벽 돌출부에 발이 가려지지 않는다.
+- 1920x1080 외 해상도에서는 3배 정수 배율이 유지되지 않는다.
+
+## 2026-11-04 오른쪽 접시 타일을 벽으로 교체
+
+- `Tilemap_Counters_06`의 칸 (18, 4)를 `tile_plates_return`에서 `tile_wall_basic`으로 교체했다.
+- `KitchenTilemapBuilder.cs`의 배치도 같이 바꿔 다시 빌드해도 유지되게 했고, 쓰지 않게 된 매핑 `r`을 지웠다.
+- 작업 전부터 씬에 저장 안 된 변경이 있어 씬을 저장하지 않았다. 사용자의 저장이 필요하다.
+- `Tiles/tile_plates_return.asset`은 지우지 않고 남겨 두었다.
+
+## 2026-11-04 AGENTS.md를 이 게임에 맞게 수정
+
+- 다른 게임(Stack Deck) 내용이던 제목, 프로젝트 개요를 햄버거집 협동 게임으로 교체했다.
+- 프로젝트 구조 섹션과 `UnitySkill/skills/` 로컬 사본 경로를 추가했다.
+- 코드 컨벤션의 `Managers.*`를 실제 구조인 `GameManager.Instance`로 바꾸고 `KitchenState` 규칙을 추가했다.
+- 공통 작업 절차와 설계 원칙은 그대로 두었다.
+- 기획서 PDF는 읽지 못해(PDF 도구 없음) 코드, `README_KSW.md`, `MULTIPLAYER_PLAN.md`를 근거로 썼다. 게임명은 미정으로 적었다.
