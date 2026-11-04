@@ -62,5 +62,20 @@ namespace BurgerCoop.Kitchen
             claimed[(int)step] = false;
             stars[(int)step] = starCount < 0 ? 0 : (starCount > 3 ? 3 : starCount);
         }
+
+        // 스냅샷을 만들고 복원할 때만 쓴다.
+        internal int[] CopyStars() => (int[])stars.Clone();
+        internal bool[] CopyClaimed() => (bool[])claimed.Clone();
+
+        internal void Restore(int[] newStars, bool[] newClaimed, bool plateReserved, bool prepReserved)
+        {
+            for (int i = 0; i < StepCount; i++)
+            {
+                stars[i] = newStars[i];
+                claimed[i] = newClaimed[i];
+            }
+            PlateReserved = plateReserved;
+            PrepReserved = prepReserved;
+        }
     }
 }

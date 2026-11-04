@@ -26,8 +26,13 @@ namespace BurgerCoop.Core
 
         private System.Random random;
         private float ticketTimer;
+        private bool matchRunning;
+        private bool isAuthority;
 
         public KitchenState State { get; private set; }
+        public KitchenRules Rules { get; private set; }
+        public IKitchenCommands Commands { get; private set; }
+        public bool MatchRunning => matchRunning;
         public KitchenSettings Settings => settings;
         public MiniGameSession Session => session;
         public GameObject BunPrefab => bunPrefab;
@@ -67,13 +72,34 @@ namespace BurgerCoop.Core
             Instance = this;
 
             State = new KitchenState(settings.startCleanPlates, settings.maxPendingTickets, settings.ToPricing(),
-                                     settings.maxPrepServings, settings.startPrepServings);
+                                     settings.maxPrepServings, settings.startPrepServings, settings.maxActiveOrders);
+            Rules = new KitchenRules(State);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
             ticketTimer = 0f;
 
-            for (int i = 0; i < settings.initialTickets; i++) State.AddTicket(PickRecipe());
+            State.Served += result => Notify(ServedText(result));
+        }
 
-            State.Served += result => Notify($"SERVED #{result.OrderId}  GRADE {result.Grade}  +{result.Payout}");
+        // 판을 시작한다. authority는 이 컴퓨터가 주방 상태의 원본을 갖는지다 (호스트, 혼자 하기).
+        public void StartMatch(IKitchenCommands commands, bool authority)
+        {
+            Commands = commands;
+            isAuthority = authority;
+            matchRunning = true;
+
+            if (!authority) return;
+            for (int i = 0; i < settings.initialTickets; i++) State.AddTicket(PickRecipe());
+        }
+
+        public static string ServedText(ServeResult result) =>
+            $"SERVED #{result.OrderId}  GRADE {result.Grade}  +{result.Payout}";
+
+        // 호스트가 보낸 메뉴 번호를 레시피로 바꾼다.
+        public RecipeInfo ResolveRecipe(int menuIndex)
+        {
+            var menu = settings.menu;
+            bool valid = menu != null && menuIndex >= 0 && menuIndex < menu.Length;
+            return valid ? RecipeInfo.From(menu[menuIndex], menuIndex) : RecipeInfo.Fallback();
         }
 
         private void OnDestroy()
@@ -83,6 +109,9 @@ namespace BurgerCoop.Core
 
         private void Update()
         {
+            // 주문서 타이머와 랜덤은 원본을 가진 쪽에서만 돈다. 클라이언트는 스냅샷으로 받는다.
+            if (!matchRunning || !isAuthority) return;
+
             ticketTimer += Time.deltaTime;
             if (ticketTimer < settings.ticketInterval) return;
 
@@ -99,7 +128,8 @@ namespace BurgerCoop.Core
                 return RecipeInfo.Fallback();
             }
 
-            return RecipeInfo.From(menu[random.Next(menu.Length)]);
+            int index = random.Next(menu.Length);
+            return RecipeInfo.From(menu[index], index);
         }
     }
 }

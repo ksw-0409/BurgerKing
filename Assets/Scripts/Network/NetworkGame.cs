@@ -1,0 +1,293 @@
+using System;
+using System.IO;
+using BurgerCoop.Core;
+using BurgerCoop.Kitchen;
+using UnityEngine;
+
+namespace BurgerCoop.Network
+{
+    // 연결과 게임을 잇는다. 호스트는 클라이언트 요청을 규칙으로 판정하고 상태를 보내며,
+    // 클라이언트는 받은 상태를 복사본에 반영한다. 위치와 활동은 양쪽이 최신 값을 주고받는다.
+    // 연결 자체는 메뉴에서 만들어 NetworkSession이 들고 있다.
+    public class NetworkGame : MonoBehaviour
+    {
+        private const float PlayerStateInterval = 0.05f;
+        private const int ClientPlayerId = 1;
+        private const double UnstableAfterSeconds = 2.0;   // 끊김으로 판단하는 시간(5초)보다 먼저 알린다
+
+        [SerializeField] private PlayerAvatar localPlayer;
+        [SerializeField] private GameObject playerPrefab;
+        [SerializeField] private Vector2 hostStart = new Vector2(-4f, 0f);
+        [SerializeField] private Vector2 clientStart = new Vector2(4f, 0f);
+
+        private static GameManager Game => GameManager.Instance;
+
+        private NetworkSession session;
+        private NetPeer peer;
+        private ClientCommands clientCommands;
+        private RemotePlayerView remote;
+        private Rigidbody2D localBody;
+        private float nextPlayerStateTime;
+        private bool snapshotDirty;
+        private bool hostMatchStarted;
+        private bool warnedUnstable;
+
+        // 테스트에서 네트워크 상태를 확인할 때 쓴다.
+        public RemotePlayerView Remote => remote;
+
+        private void Awake()
+        {
+            localBody = localPlayer.GetComponent<Rigidbody2D>();
+            localPlayer.SetMovementLocked(true);   // 판이 시작될 때까지 움직이지 않는다
+        }
+
+        private void Start()
+        {
+            session = NetworkSession.Instance;
+
+            // 세션이 없으면 에디터에서 이 씬을 바로 실행한 경우다. 메뉴를 거치지 않고 혼자 하기로 시작한다.
+            SessionMode mode = session != null ? session.Mode : SessionMode.Solo;
+            switch (mode)
+            {
+                case SessionMode.Solo:
+                    BeginLocalPlay(hostStart);
+                    Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
+                    break;
+                case SessionMode.Host:
+                    AttachSession();   // 클라이언트가 먼저 준비됐다면 여기서 바로 판이 시작된다
+                    break;
+                case SessionMode.Client:
+                    AttachSession();
+                    SendReliable(NetMessages.ClientReady());
+                    break;
+            }
+        }
+
+        private void AttachSession()
+        {
+            peer = session.Peer;
+            session.Disconnected += OnSessionDisconnected;
+            session.SetHandlers(OnReliableMessage, OnUnreliableMessage);
+        }
+
+        private void OnDestroy()
+        {
+            if (Game != null && Game.State != null)
+            {
+                Game.State.Changed -= MarkSnapshotDirty;
+                Game.State.Served -= ForwardServed;
+            }
+            if (session != null)
+            {
+                session.Disconnected -= OnSessionDisconnected;
+                session.SetHandlers(null, null);
+            }
+        }
+
+        // 끊기면 NetworkSession이 메뉴로 돌아간다. 씬이 바뀌는 다음 프레임까지 아무것도 보내지 않는다.
+        private void OnSessionDisconnected(string reason) => peer = null;
+
+        // 양쪽 씬이 모두 준비된 뒤에 시작해야, 먼저 끝난 쪽이 혼자 움직이거나 메시지가 유실되지 않는다.
+        private void StartHostMatch()
+        {
+            if (hostMatchStarted) return;
+            hostMatchStarted = true;
+
+            Game.State.Changed += MarkSnapshotDirty;
+            Game.State.Served += ForwardServed;
+            BeginLocalPlay(hostStart);
+            Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
+            SendSnapshot();
+            SendReliable(NetMessages.MatchStart());
+            SpawnRemote(clientStart);
+        }
+
+        private void BeginLocalPlay(Vector2 start)
+        {
+            localBody.position = start;
+            localPlayer.transform.position = start;
+            localPlayer.SetMovementLocked(false);
+        }
+
+        private void SpawnRemote(Vector2 start)
+        {
+            // 꺼진 부모 아래에 만들어, 입력 컴포넌트가 켜지기 전에 비활성화한다.
+            var holder = new GameObject("RemotePlayerHolder");
+            holder.SetActive(false);
+            GameObject go = Instantiate(playerPrefab, start, Quaternion.identity, holder.transform);
+
+            go.name = "RemotePlayer";
+            go.GetComponent<PlayerMotor>().enabled = false;
+            go.GetComponent<PlayerInteractor>().enabled = false;
+            remote = go.AddComponent<RemotePlayerView>();
+
+            go.transform.SetParent(null, true);
+            Destroy(holder);
+        }
+
+        private void LateUpdate()
+        {
+            if (peer == null) return;
+
+            FlushSnapshot();
+
+            if (peer.IsConnected && Game.MatchRunning)
+            {
+                WarnIfUnstable();
+                if (Time.unscaledTime >= nextPlayerStateTime)
+                {
+                    nextPlayerStateTime = Time.unscaledTime + PlayerStateInterval;
+                    SendPlayerState();
+                }
+            }
+
+            // 이번 프레임에 쌓인 메시지를 다음 프레임까지 기다리지 않고 보낸다.
+            peer.Update(Time.unscaledTimeAsDouble);
+        }
+
+        // 끊겼다고 처리되기 전에 상황을 알려, 갑자기 메뉴로 돌아간 것처럼 보이지 않게 한다.
+        private void WarnIfUnstable()
+        {
+            bool silent = peer.SecondsSinceReceive(Time.unscaledTimeAsDouble) > UnstableAfterSeconds;
+            if (silent && !warnedUnstable) Game.Notify("CONNECTION UNSTABLE...");
+            warnedUnstable = silent;
+        }
+
+        private void SendPlayerState()
+        {
+            Vector2 position = localPlayer.transform.position;
+            Vector2 velocity = localBody.linearVelocity;
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage
+            {
+                SentAt = Time.unscaledTime,
+                X = position.x,
+                Y = position.y,
+                DirX = velocity.x,
+                DirY = velocity.y,
+                Activity = localPlayer.Activity,
+            }), Time.unscaledTimeAsDouble);
+        }
+
+        private void MarkSnapshotDirty() => snapshotDirty = true;
+
+        private void SendSnapshot()
+        {
+            snapshotDirty = false;
+            SendReliable(NetMessages.StateSnapshot(Game.State.CreateSnapshot()));
+        }
+
+        // 응답이나 알림을 보내기 전에 부른다. 순서 보장 채널이므로 클라이언트는 항상 최신 상태를 먼저 받는다.
+        private void FlushSnapshot()
+        {
+            if (snapshotDirty) SendSnapshot();
+        }
+
+        private void SendReliable(byte[] payload)
+        {
+            if (!peer.SendReliable(payload))
+                Debug.LogError($"[Network] 메시지가 너무 커서 보내지 못했습니다: {(NetMessageType)payload[0]} {payload.Length}B", this);
+        }
+
+        private void ForwardServed(ServeResult result)
+        {
+            if (peer == null) return;
+            FlushSnapshot();
+            SendReliable(NetMessages.Notify(GameManager.ServedText(result)));
+        }
+
+        // 위치와 활동만 받는다. 게임 상태를 바꾸는 메시지는 신뢰성 채널로만 온다.
+        private void OnUnreliableMessage(byte[] payload) => HandleMessage(payload, (type, reader) =>
+        {
+            if (type != NetMessageType.PlayerState) return;
+
+            var state = NetMessages.ReadPlayerState(reader);
+            if (remote == null || !state.IsFinite) return;
+            remote.Push(state.SentAt, new Vector2(state.X, state.Y), new Vector2(state.DirX, state.DirY), state.Activity);
+        });
+
+        private void OnReliableMessage(byte[] payload) => HandleMessage(payload, (type, reader) =>
+        {
+            if (session.Mode == SessionMode.Host) DispatchOnHost(type, reader);
+            else DispatchOnClient(type, reader);
+        });
+
+        // 메시지 하나의 처리 실패가 위로 빠져나가면 같은 프레임에 받은 다음 메시지들의 전달까지 멈춘다.
+        // 여기서 막고 기록만 남긴다. 클라이언트 상태가 어긋나도 다음 전체 스냅샷이 바로잡는다.
+        private void HandleMessage(byte[] payload, Action<NetMessageType, BinaryReader> handler)
+        {
+            try
+            {
+                using (var reader = new BinaryReader(new MemoryStream(payload)))
+                    handler((NetMessageType)reader.ReadByte(), reader);
+            }
+            catch (Exception e) when (e is EndOfStreamException || e is IOException)
+            {
+                Debug.LogWarning($"[Network] 잘못된 패킷을 버렸습니다: {e.Message}", this);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e, this);
+            }
+        }
+
+        private void DispatchOnHost(NetMessageType type, BinaryReader reader)
+        {
+            switch (type)
+            {
+                case NetMessageType.ClientReady:
+                    StartHostMatch();
+                    break;
+                case NetMessageType.InteractRequest:
+                    int requestId = reader.ReadInt32();
+                    var station = (StationId)reader.ReadByte();
+                    InteractOutcome outcome = Game.Rules.Interact(ClientPlayerId, station);
+
+                    // 응답의 주문 번호를 클라이언트가 찾을 수 있도록 상태를 먼저 보낸다 (순서 보장 채널).
+                    FlushSnapshot();
+                    SendReliable(NetMessages.InteractResponse(requestId, outcome));
+                    break;
+                case NetMessageType.MiniGameDone:
+                    int doneSession = reader.ReadInt32();
+                    int stars = reader.ReadInt32();
+                    int value = reader.ReadInt32();
+                    SendNotice(Game.Rules.Complete(ClientPlayerId, doneSession, stars, value));
+                    break;
+                case NetMessageType.MiniGameLeave:
+                    int leaveSession = reader.ReadInt32();
+                    int partial = reader.ReadInt32();
+                    SendNotice(Game.Rules.Leave(ClientPlayerId, leaveSession, partial));
+                    break;
+            }
+        }
+
+        private void SendNotice(string text)
+        {
+            FlushSnapshot();
+            if (text != null) SendReliable(NetMessages.Notify(text));
+        }
+
+        private void DispatchOnClient(NetMessageType type, BinaryReader reader)
+        {
+            switch (type)
+            {
+                case NetMessageType.StateSnapshot:
+                    Game.State.ApplySnapshot(NetMessages.ReadStateSnapshot(reader), Game.ResolveRecipe);
+                    break;
+                case NetMessageType.MatchStart:
+                    if (clientCommands != null) break;   // 한 연결에 한 판이다
+                    clientCommands = new ClientCommands(peer);
+                    BeginLocalPlay(clientStart);
+                    Game.StartMatch(clientCommands, false);
+                    SpawnRemote(hostStart);
+                    break;
+                case NetMessageType.InteractResponse:
+                    int requestId = reader.ReadInt32();
+                    clientCommands?.OnResponse(requestId, NetMessages.ReadInteractOutcome(reader));
+                    break;
+                case NetMessageType.Notify:
+                    Game.Notify(reader.ReadString());
+                    break;
+            }
+        }
+    }
+}

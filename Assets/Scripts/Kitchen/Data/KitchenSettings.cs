@@ -19,7 +19,9 @@ namespace BurgerCoop.Kitchen
         [Tooltip("새 주문서가 생기는 간격 (초)")]
         [Min(1f)] public float ticketInterval = 12f;
         [Tooltip("받지 않은 주문서가 최대 몇 장까지 쌓이는지")]
-        [Min(1)] public int maxPendingTickets = 3;
+        [Range(1, 64)] public int maxPendingTickets = 3;
+        [Tooltip("받아 둔 주문이 최대 몇 개까지 동시에 진행되는지. 주방 상태 전체가 패킷 하나에 들어가도록 상한을 둔다")]
+        [Range(1, 64)] public int maxActiveOrders = 32;
         [Tooltip("시작할 때 이미 와 있는 주문서 수")]
         [Min(0)] public int initialTickets = 1;
         [Tooltip("0이면 매번 다른 순서, 0이 아니면 항상 같은 순서 (테스트/동기화용)")]
@@ -49,6 +51,32 @@ namespace BurgerCoop.Kitchen
 
         public PricingRules ToPricing() =>
             new PricingRules(basePrice, pricePerStar, minStarsForS, minStarsForA, minStarsForB, minStarsForC);
+
+        // 접속 때 양쪽 데이터가 같은지 확인하는 값. 메뉴와, 클라이언트의 복사본이 프롬프트 판단에 쓰는 한도를 담는다.
+        // 프로세스마다 달라지는 string.GetHashCode는 쓸 수 없다.
+        public uint ComputeContentHash()
+        {
+            const uint fnvOffset = 2166136261u;
+            const uint fnvPrime = 16777619u;
+            uint hash = fnvOffset;
+
+            void Add(int value)
+            {
+                hash = (hash ^ (uint)value) * fnvPrime;
+            }
+
+            Add(maxPrepServings);
+            Add(maxPendingTickets);
+            Add(maxActiveOrders);
+
+            foreach (var recipe in menu ?? System.Array.Empty<StackRecipe>())
+            {
+                foreach (char c in recipe.DisplayName) Add(c);
+                Add((int)recipe.doneness);
+                foreach (var ingredient in recipe.ingredients) Add((int)ingredient);
+            }
+            return hash;
+        }
 
         private void OnValidate()
         {

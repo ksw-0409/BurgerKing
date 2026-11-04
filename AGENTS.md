@@ -7,15 +7,18 @@
 - **개발 엔진:** Unity 6 (6000.3.24f1), URP 2D
 - **핵심 컨셉:** 플레이어가 주방을 돌아다니며 각 장소의 미니게임으로 주문을 처리한다. 깨끗한 접시와 다진 채소가 병목 자원이어서, 조리뿐 아니라 설거지와 재료 손질도 챙겨야 한다.
 - **코어 루프:** 주문서 받기 → 번 미니게임, 패티 굽기 → 재료 쌓기(접시 1장, 다진 채소 1인분 사용) → 서빙(별 합계로 등급과 가격 결정) → 더러워진 접시 설거지
-- **현재 상태:** 1인 로컬로 동작한다. 2인 협동(호스트 권한)은 구상 단계이며 `MULTIPLAYER_PLAN.md`에 정리되어 있다.
+- **현재 상태:** 2인 협동이 구현되어 있다. 한 플레이어가 서버를 겸하는 UDP 리슨서버, 호스트 권한 구조이고 혼자 하기도 지원한다. 구조는 `MULTIPLAYER_PLAN.md`에 정리되어 있다.
 
 ## 프로젝트 구조
 
-- **씬:** `Assets/Scenes/Main.unity`가 주방 본편이다. `MiniGame_*.unity`는 미니게임 단독 테스트용이다.
+- **씬:** `Assets/Scenes/MainMenu.unity`가 시작 화면이고 `Main.unity`가 주방 본편이다. `MiniGame_*.unity`는 미니게임 단독 테스트용이다.
 - **코드:** `Assets/Scripts/`
-  - `Core/`: `GameManager`, `KitchenState`
+  - `Core/`: `GameManager`, `KitchenState`, `KitchenRules`
   - `Kitchen/`: 플레이어, 장소(`Station`), 주문, HUD
   - `MiniGames/`: 미니게임별 Logic, View, MiniGame 스크립트
+  - `Menu/`: 메인 화면, 환경설정
+  - `Network/`: UDP 전송, 신뢰성 채널, 접속, 메시지, 연결 창, 씬 전환
+- **테스트:** `Assets/Tests/Editor/` (단위 테스트와 `Tools/Network Test` 메뉴의 실제 UDP 테스트)
 - **데이터:** `Assets/Data/` (설정, 레시피 ScriptableObject)
 - **프리팹:** `Assets/Prefab/Kitchen/`, `Assets/Prefab/MiniGames/`
 - **주방 맵:** `Assets/Art/BackGround/`의 타일을 `Tools/Kitchen/Build Tilemap` 메뉴로 배치한다. 배치 데이터는 `KitchenTilemapBuilder.cs`에 있다. 한 칸은 32px, 화면에서는 3배인 96px이고 기준 해상도는 1920x1080이다.
@@ -44,7 +47,8 @@ https://github.com/Unity-Technologies/skills
 - 한국어 주석 사용
 - 네임스페이스는 `BurgerCoop.Core`, `BurgerCoop.Kitchen`, `BurgerCoop.MiniGames`를 따른다.
 - 주방 전역 접근은 `GameManager.Instance` 싱글톤을 사용한다.
-- 주방 상태는 `KitchenState`의 명령 메서드로만 변경한다. 이 클래스와 미니게임 Logic은 멀티 전환을 위해 Unity에 의존하지 않게 유지한다.
+- 주방 상태는 호스트에서 `KitchenRules`와 `KitchenState`의 명령 메서드로만 변경한다. 장소는 `GameManager.Commands`로 요청한다. `KitchenState`, `KitchenRules`, 미니게임 Logic, 전송 계층은 Unity에 의존하지 않게 유지한다.
+- 네트워크 메시지 형식을 바꾸면 `NetPeer.ProtocolVersion`을 올린다.
 - 수치는 코드에 고정하지 않고 `KitchenSettings` 등 ScriptableObject에 둔다.
 - 기존 프로젝트의 네이밍 및 폴더 구조를 우선한다.
 

@@ -72,6 +72,7 @@ namespace BurgerCoop.Kitchen
         private void OnInteract(InputAction.CallbackContext _)
         {
             if (Target == null || avatar.MovementLocked || Game.Session.IsBlocked) return;
+            if (Game.Commands == null || Game.Commands.HasPendingRequest) return;   // 호스트 응답을 기다리는 중
 
             if (TargetAvailable) Target.Interact(avatar);
             else if (!string.IsNullOrEmpty(TargetReason)) Game.Notify(TargetReason);

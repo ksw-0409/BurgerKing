@@ -1,0 +1,619 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using BurgerCoop.Core;
+using BurgerCoop.Kitchen;
+using BurgerCoop.MiniGames;
+using BurgerCoop.Network;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+namespace BurgerCoop.Tests
+{
+    // 플레이 모드에서 메인 메뉴부터 시작해 가짜 상대를 실제 UDP로 붙이고 전체 흐름을 확인한다.
+    // 결과는 콘솔에 [E2E]로 남는다. 메뉴: Tools/Network Test
+    public static class NetworkE2E
+    {
+        private const string Tag = "[E2E] ";
+        private const double StepTimeout = 30.0;
+
+        private static GameManager Game => GameManager.Instance;
+        private static double Now => EditorApplication.timeSinceStartup;
+        private static bool MatchRunning => Game != null && Game.MatchRunning;
+
+        private static uint ContentHash =>
+            AssetDatabase.LoadAssetAtPath<KitchenSettings>("Assets/Data/Kitchen/KitchenSettings.asset").ComputeContentHash();
+
+        private static void Run(IEnumerator routine)
+        {
+            if (!EditorApplication.isPlaying)
+            {
+                Debug.LogWarning(Tag + "플레이 모드에서 실행하세요.");
+                return;
+            }
+
+            // yield return Wait(...)처럼 중첩된 루틴을 끝까지 돌린 뒤 바깥 루틴으로 돌아간다.
+            var stack = new Stack<IEnumerator>();
+            stack.Push(routine);
+
+            EditorApplication.CallbackFunction tick = null;
+            tick = () =>
+            {
+                if (!EditorApplication.isPlaying) stack.Clear();
+                if (stack.Count == 0)
+                {
+                    EditorApplication.update -= tick;
+                    return;
+                }
+
+                IEnumerator current = stack.Peek();
+                if (!current.MoveNext()) stack.Pop();
+                else if (current.Current is IEnumerator nested) stack.Push(nested);
+            };
+            EditorApplication.update += tick;
+        }
+
+        private static IEnumerator Wait(double seconds, Action everyFrame = null)
+        {
+            double until = Now + seconds;
+            while (Now < until)
+            {
+                everyFrame?.Invoke();
+                yield return null;
+            }
+        }
+
+        private static GameObject Lobby() => GameObject.Find("NetworkLobby");
+
+        private static Transform FindDeep(GameObject root, string name)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == name) return t;
+            return null;
+        }
+
+        private static void Press(string button) =>
+            FindDeep(Lobby(), button).GetComponent<Button>().onClick.Invoke();
+
+        private static void PressMenu(string button) =>
+            GameObject.Find(button).GetComponent<Button>().onClick.Invoke();
+
+        // 메인 메뉴로 가서 2인 플레이 창을 연다.
+        private static IEnumerator ToLobby()
+        {
+            NetworkSession.Instance?.Close();
+            if (SceneManager.GetActiveScene().name != NetworkSession.MenuSceneName)
+                SceneManager.LoadScene(NetworkSession.MenuSceneName);
+
+            while (SceneManager.GetActiveScene().name != NetworkSession.MenuSceneName) yield return null;
+            yield return null;
+            if (Lobby() == null) PressMenu("TwoPlayerButton");
+        }
+
+        private static IEnumerator WaitForMatch(Action everyFrame = null)
+        {
+            double until = Now + StepTimeout;
+            while (!MatchRunning && Now < until)
+            {
+                everyFrame?.Invoke();
+                yield return null;
+            }
+        }
+
+        private static string LobbyStatus()
+        {
+            var lobby = Lobby();
+            return lobby != null ? FindDeep(lobby, "StatusText").GetComponent<Text>().text : "(lobby hidden)";
+        }
+
+        private static string Describe(KitchenState s) =>
+            $"money={s.Money} clean={s.CleanPlates} dirty={s.DirtyPlates} prep={s.PrepServings} served={s.ServedCount} orders={s.Orders.Count} tickets={s.PendingTickets}";
+
+        private static void Compare(string label, KitchenState a, KitchenState b)
+        {
+            bool same = Describe(a) == Describe(b);
+            Debug.Log($"{Tag}{(same ? "MATCH" : "MISMATCH")} {label}\n  a {Describe(a)}\n  b {Describe(b)}");
+        }
+
+        // --- 에디터가 호스트, 가짜 클라이언트가 주문 하나를 끝까지 처리한다 ---
+
+        [MenuItem("Tools/Network Test/Host With Fake Client (lossy)")]
+        public static void HostTestLossy() => HostTest(0.2f, 100);
+
+        public static void HostTest(float loss, int delayMs) => Run(HostRoutine(loss, delayMs));
+
+        private static IEnumerator HostRoutine(float loss, int delayMs)
+        {
+            yield return ToLobby();
+            Press("HostButton");
+            Debug.Log(Tag + "host lobby: " + LobbyStatus());
+            NetworkSession.Instance.Peer.Transport.SimulatedLoss = loss;
+            NetworkSession.Instance.Peer.Transport.SimulatedDelayMs = delayMs;
+
+            var peer = NetPeer.Client(new UdpTransport(0) { SimulatedLoss = loss, SimulatedDelayMs = delayMs },
+                ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            var replica = new KitchenState(0, 3, PricingRules.Default, 4, 0);
+
+            bool started = false;
+            bool hasResponse = false;
+            InteractOutcome response = default;
+            peer.Connected += () => peer.SendReliable(NetMessages.ClientReady());
+            peer.Disconnected += reason => Debug.Log(Tag + "client disconnected: " + reason);
+            peer.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    switch ((NetMessageType)r.ReadByte())
+                    {
+                        case NetMessageType.StateSnapshot:
+                            replica.ApplySnapshot(NetMessages.ReadStateSnapshot(r), Game.ResolveRecipe);
+                            break;
+                        case NetMessageType.MatchStart:
+                            started = true;
+                            break;
+                        case NetMessageType.Notify:
+                            Debug.Log(Tag + "notify to client: " + r.ReadString());
+                            break;
+                        case NetMessageType.InteractResponse:
+                            r.ReadInt32();
+                            response = NetMessages.ReadInteractOutcome(r);
+                            hasResponse = true;
+                            break;
+                    }
+                }
+            };
+
+            var activity = PlayerActivity.Moving;
+            float x = 2f;
+            double nextState = 0;
+            double deadline = Now + StepTimeout;
+            Action pump = () =>
+            {
+                peer.Update(Now);
+                if (!started || Now < nextState) return;
+                nextState = Now + 0.05;
+                x += 0.01f;
+                peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = x, Y = 1f, DirX = 1f, Activity = activity }), Now);
+            };
+
+            while (!started && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+            var net = UnityEngine.Object.FindFirstObjectByType<NetworkGame>();
+            Debug.Log($"{Tag}started={started} replica tickets={replica.PendingTickets} remote={(net.Remote != null)}");
+
+            // 3번째 접속과 버전이 다른 접속은 거절되어야 한다.
+            string fullReason = null, versionReason = null;
+            var extra = NetPeer.Client(new UdpTransport(0), ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            extra.Disconnected += reason => fullReason = reason;
+            var wrong = NetPeer.Client(new UdpTransport(0), ContentHash + 1, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            wrong.Disconnected += reason => versionReason = reason;
+            yield return Wait(1.5, () => { pump(); extra.Update(Now); wrong.Update(Now); });
+            Debug.Log($"{Tag}third client: {fullReason}, other version: {versionReason}");
+            extra.Dispose();
+            wrong.Dispose();
+
+            // 시작 인분이 설정에 따라 0일 수 있으므로 손질을 먼저 한다.
+            StationId[] plan = { StationId.Prep, StationId.Order, StationId.Bun, StationId.Patty, StationId.Stack, StationId.Serve, StationId.Dish };
+            int requestId = 0;
+            foreach (var station in plan)
+            {
+                activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Moving;
+                hasResponse = false;
+                peer.SendReliable(NetMessages.InteractRequest(++requestId, station));
+                deadline = Now + StepTimeout;
+                while (!hasResponse && Now < deadline)
+                {
+                    pump();
+                    yield return null;
+                }
+
+                bool orderKnown = response.OrderId == 0 || response.HasServe || replica.FindOrder(response.OrderId) != null;
+                Debug.Log($"{Tag}{station} got={hasResponse} accepted={response.Accepted} reason={response.Reason} amount={response.Amount} orderInReplica={orderKnown}" +
+                          (response.HasServe ? $" payout={response.Serve.Payout}" : ""));
+                if (!response.Accepted) continue;
+
+                if (station == StationId.Patty)
+                {
+                    // 활동 상태가 상대 화면까지 가는지 본다. 유실이 있어도 최신 상태 전송으로 도착해야 한다.
+                    yield return Wait(1.0, pump);
+                    Debug.Log($"{Tag}remote activity={net.Remote.GetComponent<PlayerAvatar>().Activity} label={net.Remote.transform.Find("ActivityLabel").GetComponent<TextMesh>().text}");
+                }
+                if (station == StationId.Dish)
+                {
+                    Game.Commands.Interact(StationId.Dish, o => Debug.Log(Tag + "host at busy sink: " + o.Reason));
+                }
+
+                if (response.SessionId != 0) peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, response.Amount));
+                yield return Wait(0.8, pump);
+            }
+
+            yield return Wait(2.0, pump);
+            Compare("host vs client replica", Game.State, replica);
+            Debug.Log($"{Tag}remote pos={net.Remote.transform.position:F2} sentX={x:F2} body={net.Remote.GetComponent<Rigidbody2D>().bodyType} collider={net.Remote.GetComponent<Collider2D>().enabled}");
+
+            peer.Dispose();
+            Debug.Log(Tag + "client left, waiting for lobby");
+            yield return Wait(1.0);
+            Debug.Log(Tag + "after Bye lobby status: " + LobbyStatus());
+            Debug.Log(Tag + "HOST TEST DONE");
+        }
+
+        // --- 가짜 클라이언트가 말없이 사라지면 호스트가 시간 초과로 시작 화면에 돌아가는지 ---
+
+        [MenuItem("Tools/Network Test/Host Detects Silent Client")]
+        public static void TimeoutTest() => Run(TimeoutRoutine());
+
+        private static IEnumerator TimeoutRoutine()
+        {
+            yield return ToLobby();
+            Press("HostButton");
+
+            // 빈 방이어도 메뉴가 다른 접속은 받지 않아야 한다.
+            string versionReason = null;
+            var wrong = NetPeer.Client(new UdpTransport(0), ContentHash + 1, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            wrong.Disconnected += reason => versionReason = reason;
+            yield return Wait(1.0, () => wrong.Update(Now));
+            Debug.Log($"{Tag}other version: {versionReason} match={MatchRunning}");
+            wrong.Dispose();
+
+            var transport = new UdpTransport(0);
+            var peer = NetPeer.Client(transport, ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            peer.Connected += () => peer.SendReliable(NetMessages.ClientReady());
+            yield return WaitForMatch(() => peer.Update(Now));
+            yield return Wait(0.5, () => peer.Update(Now));
+            Debug.Log($"{Tag}connected={peer.IsConnected} match={MatchRunning}");
+
+            // 몸 충돌: 내 캐릭터가 상대(4, 0)를 향해 가면 반지름 합(0.8)만큼 앞에서 막혀야 한다.
+            var player = GameObject.Find("Player");
+            var body = player.GetComponent<Rigidbody2D>();
+            player.GetComponent<PlayerMotor>().enabled = false;
+            body.position = new Vector2(1.5f, 0f);
+            body.linearVelocity = new Vector2(6.5f, 0f);
+            yield return Wait(1.0, () => peer.Update(Now));
+            Debug.Log($"{Tag}walked into remote: local x={body.position.x:F2} (expected about 3.20)");
+
+            transport.Dispose();   // Bye 없이 소켓만 닫는다
+            double lost = Now;
+            while (Now - lost < 8.0 && !(Lobby() != null && Lobby().activeSelf)) yield return null;
+            yield return null;
+            Debug.Log($"{Tag}lobby back after {Now - lost:F1}s status={LobbyStatus()} match={MatchRunning}");
+
+            // 혼자 하기: 소켓 없이 호스트 명령으로 바로 시작해야 한다.
+            PressMenu("SinglePlayerButton");
+            yield return WaitForMatch();
+            var soloPlayer = GameObject.Find("Player");
+            Debug.Log($"{Tag}solo: match={MatchRunning} commands={Game.Commands?.GetType().Name} tickets={Game.State.PendingTickets} pos={soloPlayer.transform.position:F2} locked={soloPlayer.GetComponent<PlayerAvatar>().MovementLocked} lobbyActive={Lobby() != null}");
+            Debug.Log(Tag + "TIMEOUT TEST DONE");
+        }
+
+        // --- 잘못된 패킷과 메시지를 받아도 호스트가 연결과 판을 유지하는지 ---
+
+        [MenuItem("Tools/Network Test/Host Survives Bad Messages")]
+        public static void BadMessageTest() => Run(BadMessageRoutine());
+
+        private static IEnumerator BadMessageRoutine()
+        {
+            yield return ToLobby();
+            Press("HostButton");
+
+            var hostAddress = new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort);
+            var transport = new UdpTransport(0);
+            var peer = NetPeer.Client(transport, ContentHash, hostAddress);
+
+            var responses = new Dictionary<int, InteractOutcome>();
+            peer.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    if ((NetMessageType)r.ReadByte() != NetMessageType.InteractResponse) return;
+                    int id = r.ReadInt32();
+                    responses[id] = NetMessages.ReadInteractOutcome(r);
+                }
+            };
+            Action pump = () => peer.Update(Now);
+            peer.Connected += () => peer.SendReliable(NetMessages.ClientReady());
+            yield return WaitForMatch(pump);
+            yield return Wait(0.5, pump);
+            var net = UnityEngine.Object.FindFirstObjectByType<NetworkGame>();
+            int ordersBefore = Game.State.Orders.Count;
+
+            // 소켓 수준: 다른 프로그램의 패킷, 잘린 패킷
+            transport.Send(new byte[] { 1, 2, 3 }, hostAddress);
+            transport.Send(new byte[64], hostAddress);
+
+            // 메시지 수준: 내용이 잘림, 없는 종류, 빈 메시지, 없는 세션, 없는 장소
+            peer.SendReliable(new[] { (byte)NetMessageType.InteractRequest, (byte)1 });
+            peer.SendReliable(new byte[] { 200 });
+            peer.SendReliable(new byte[0]);
+            peer.SendReliable(NetMessages.MiniGameDone(12345, 3, 3));
+            peer.SendReliable(NetMessages.InteractRequest(1, (StationId)250));
+
+            // 상태를 바꾸는 메시지를 비신뢰성 채널로 보내면 무시해야 한다.
+            peer.SendUnreliable(NetMessages.InteractRequest(2, StationId.Order), Now);
+
+            // 위치가 NaN이면 버리고, 다음 정상 위치는 적용해야 한다.
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = float.NaN, Y = float.PositiveInfinity }), Now);
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = 3f, Y = 1f }), Now);
+
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}remote pos after NaN={net.Remote.transform.position:F2} (expected 3.00, 1.00)");
+            Debug.Log($"{Tag}unknown station: {(responses.TryGetValue(1, out var unknown) ? unknown.Reason : "(no response)")}");
+            Debug.Log($"{Tag}unreliable request ignored: {!responses.ContainsKey(2) && Game.State.Orders.Count == ordersBefore}");
+
+            // 그 뒤로도 정상 요청이 처리되어야 한다. 순서 보장 채널이 막히지 않았다는 뜻이다.
+            peer.SendReliable(NetMessages.InteractRequest(3, StationId.Order));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}valid request after bad ones: accepted={(responses.TryGetValue(3, out var valid) && valid.Accepted)} connected={peer.IsConnected} rtt={peer.SmoothedRtt * 1000.0:F1}ms");
+
+            peer.Dispose();
+            yield return Wait(1.0);
+            Debug.Log($"{Tag}after leaving: status={LobbyStatus()} match={MatchRunning}");
+
+            // 호스트가 게임 씬을 불러오는 중에 상대가 나가도 메뉴로 돌아와야 한다.
+            Press("HostButton");
+            var canceled = NetPeer.Client(new UdpTransport(0), ContentHash, hostAddress);
+            canceled.Update(Now);
+            yield return Wait(0.05, () => canceled.Update(Now));
+            canceled.Dispose();
+            double canceledAt = Now;
+            yield return null;
+            while (Now - canceledAt < 6.0 && !(Lobby() != null && LobbyStatus() == "OTHER PLAYER LEFT")) yield return null;
+            Debug.Log($"{Tag}canceled join: back in {Now - canceledAt:F2}s status={LobbyStatus()} match={MatchRunning}");
+            Debug.Log(Tag + "BAD MESSAGE TEST DONE");
+        }
+
+        // --- 클라이언트가 미니게임을 하는 중에 호스트가 말없이 사라지는 경우 ---
+
+        [MenuItem("Tools/Network Test/Host Vanishes During Mini-Game")]
+        public static void VanishTest() => Run(VanishRoutine());
+
+        private static IEnumerator VanishRoutine()
+        {
+            yield return ToLobby();
+
+            // 잘못된 주소 입력은 소켓을 열기 전에 거절해야 한다.
+            var input = Lobby().GetComponentInChildren<InputField>();
+            foreach (string address in new[] { "1", "::1", "abc", "" })
+            {
+                input.text = address;
+                Press("JoinButton");
+                Debug.Log($"{Tag}address '{address}': {LobbyStatus()}");
+            }
+            input.text = "127.0.0.1";
+
+            var state = new KitchenState(4, 3, PricingRules.Default, 4, 2);
+            var rules = new KitchenRules(state);
+            var transport = new UdpTransport(NetPeer.DefaultPort);
+            var peer = NetPeer.Host(transport, ContentHash);
+            peer.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    var type = (NetMessageType)r.ReadByte();
+                    if (type == NetMessageType.ClientReady)
+                    {
+                        state.AddTicket(Game.ResolveRecipe(0));
+                        peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
+                        peer.SendReliable(NetMessages.MatchStart());
+                        return;
+                    }
+                    if (type != NetMessageType.InteractRequest) return;
+                    int id = r.ReadInt32();
+                    var outcome = rules.Interact(1, (StationId)r.ReadByte());
+                    peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
+                    peer.SendReliable(NetMessages.InteractResponse(id, outcome));
+                }
+            };
+            Action pump = () => peer.Update(Now);
+
+            Press("JoinButton");
+            double deadline = Now + StepTimeout;
+            while (!MatchRunning && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+
+            Station Find(StationId id)
+            {
+                foreach (var s in Station.All) if (s.Id == id) return s;
+                return null;
+            }
+
+            var avatar = GameObject.Find("Player").GetComponent<PlayerAvatar>();
+            yield return Wait(0.5, pump);
+            Find(StationId.Order).Interact(avatar);
+            yield return Wait(0.5, pump);
+            while (avatar.MovementLocked && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+
+            yield return Wait(0.5, pump);
+            Find(StationId.Bun).Interact(avatar);
+            while (!Game.Session.IsPlaying && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+            yield return Wait(0.3, pump);
+            Debug.Log($"{Tag}mini-game open={Game.Session.IsPlaying} locked={avatar.MovementLocked}");
+
+            transport.Dispose();   // Bye 없이 소켓만 닫는다
+            double lost = Now;
+            bool warned = false;
+            Action<string> watch = text => warned |= text.Contains("UNSTABLE");
+            Game.Message += watch;
+            yield return null;
+            while (Now - lost < 8.0 && Lobby() == null) yield return null;
+            yield return null;
+            Debug.Log($"{Tag}lobby back after {Now - lost:F1}s status={LobbyStatus()} warnedUnstable={warned} match={MatchRunning}");
+
+            // 다시 시작해도 이전 판의 흔적 없이 동작해야 한다.
+            PressMenu("SinglePlayerButton");
+            yield return WaitForMatch();
+            var player = GameObject.Find("Player").GetComponent<PlayerAvatar>();
+            Debug.Log($"{Tag}solo after drop: match={MatchRunning} locked={player.MovementLocked} tickets={Game.State.PendingTickets} orders={Game.State.Orders.Count}");
+            Debug.Log(Tag + "VANISH TEST DONE");
+        }
+
+        // --- 에디터가 클라이언트, 가짜 호스트가 규칙을 실행한다. 실제 장소와 미니게임을 연다 ---
+
+        [MenuItem("Tools/Network Test/Client With Fake Host (lossy)")]
+        public static void ClientTestLossy() => ClientTest(0.2f, 100);
+
+        public static void ClientTest(float loss, int delayMs) => Run(ClientRoutine(loss, delayMs));
+
+        private static IEnumerator ClientRoutine(float loss, int delayMs)
+        {
+            var state = new KitchenState(4, 3, PricingRules.Default, 4, 2);
+            var rules = new KitchenRules(state);
+            var peer = NetPeer.Host(new UdpTransport(NetPeer.DefaultPort) { SimulatedLoss = loss, SimulatedDelayMs = delayMs }, ContentHash);
+            Vector2 remotePosition = Vector2.zero;
+            PlayerActivity remoteActivity = PlayerActivity.Idle;
+
+            Action sendSnapshot = () => peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
+            peer.Disconnected += reason => Debug.Log(Tag + "fake host disconnected: " + reason);
+            peer.UnreliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    r.ReadByte();
+                    var m = NetMessages.ReadPlayerState(r);
+                    remotePosition = new Vector2(m.X, m.Y);
+                    remoteActivity = m.Activity;
+                }
+            };
+            peer.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    var type = (NetMessageType)r.ReadByte();
+                    if (type == NetMessageType.ClientReady)
+                    {
+                        state.AddTicket(Game.ResolveRecipe(0));
+                        sendSnapshot();
+                        peer.SendReliable(NetMessages.MatchStart());
+                    }
+                    else if (type == NetMessageType.InteractRequest)
+                    {
+                        int id = r.ReadInt32();
+                        var outcome = rules.Interact(1, (StationId)r.ReadByte());
+                        sendSnapshot();
+                        peer.SendReliable(NetMessages.InteractResponse(id, outcome));
+                    }
+                    else if (type == NetMessageType.MiniGameDone)
+                    {
+                        int session = r.ReadInt32();
+                        int stars = r.ReadInt32();
+                        int value = r.ReadInt32();
+                        Debug.Log($"{Tag}host received result session={session} stars={stars} value={value}");
+                        string text = rules.Complete(1, session, stars, value);
+                        sendSnapshot();
+                        if (text != null) peer.SendReliable(NetMessages.Notify(text));
+                    }
+                }
+            };
+            Action pump = () => peer.Update(Now);
+
+            yield return ToLobby();
+            Press("JoinButton");
+            Debug.Log(Tag + "client lobby: " + LobbyStatus());
+            NetworkSession.Instance.Peer.Transport.SimulatedLoss = loss;
+            NetworkSession.Instance.Peer.Transport.SimulatedDelayMs = delayMs;
+
+            double deadline = Now + StepTimeout;
+            while (!MatchRunning && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+
+            var net = UnityEngine.Object.FindFirstObjectByType<NetworkGame>();
+            var player = GameObject.Find("Player");
+            var avatar = player.GetComponent<PlayerAvatar>();
+            Debug.Log($"{Tag}match={MatchRunning} commands={Game.Commands?.GetType().Name} start={player.transform.position:F2} remote={(net.Remote != null)} lobbyActive={Lobby() != null}");
+
+            // 1) 실제 주문 장소: 응답이 오면 팝업이 뜨며 이동이 잠긴다.
+            Station Find(StationId id)
+            {
+                foreach (var s in Station.All) if (s.Id == id) return s;
+                return null;
+            }
+
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}before order: {Describe(Game.State)}");
+            Find(StationId.Order).Interact(avatar);
+            Debug.Log($"{Tag}pending right after request={Game.Commands.HasPendingRequest}");
+            deadline = Now + StepTimeout;
+            while (Game.Commands.HasPendingRequest && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+            Debug.Log($"{Tag}order response: locked={avatar.MovementLocked} orders={Game.State.Orders.Count}");
+            while (avatar.MovementLocked && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+
+            // 2) 실제 번 미니게임: 입력 없이 시간 초과로 끝나고 결과가 신뢰성 전송으로 호스트에 가야 한다.
+            Find(StationId.Bun).Interact(avatar);
+            deadline = Now + StepTimeout;
+            while (!Game.Session.IsPlaying && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}bun open={Game.Session.IsPlaying} activity={avatar.Activity} locked={avatar.MovementLocked} hostSeesActivity={remoteActivity}");
+            while (Game.Session.IsPlaying && Now < deadline)
+            {
+                pump();
+                yield return null;
+            }
+            yield return Wait(1.5, pump);
+            Debug.Log($"{Tag}bun closed activity={avatar.Activity} hostSeesActivity={remoteActivity} hostBunStars={state.Orders[0].StarsOf(OrderStep.Bun)} replicaBunStars={Game.State.Orders[0].StarsOf(OrderStep.Bun)}");
+
+            // 3) 나머지는 명령 경로로 진행한다.
+            foreach (var station in new[] { StationId.Patty, StationId.Stack, StationId.Serve, StationId.Dish, StationId.Prep })
+            {
+                InteractOutcome outcome = default;
+                bool got = false;
+                Game.Commands.Interact(station, o => { outcome = o; got = true; });
+                deadline = Now + StepTimeout;
+                while (!got && Now < deadline)
+                {
+                    pump();
+                    yield return null;
+                }
+                Debug.Log($"{Tag}{station} got={got} accepted={outcome.Accepted} reason={outcome.Reason} amount={outcome.Amount}" + (outcome.HasServe ? $" serve={outcome.Serve.Name} payout={outcome.Serve.Payout}" : ""));
+                if (outcome.SessionId != 0)
+                    Game.Commands.SubmitResult(outcome.SessionId, new MiniGameResult(MiniGameType.None, 3, 1f, outcome.Amount));
+                yield return Wait(0.8, pump);
+            }
+
+            // 복사본은 직접 명령을 실행하지 않고, 호스트에서 받은 상태와 같아야 한다.
+            yield return Wait(2.0, pump);
+            Compare("fake host vs editor client", state, Game.State);
+
+            player.GetComponent<Rigidbody2D>().position = new Vector2(5f, -1f);
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}moved client to (5,-1): host received {remotePosition:F2}");
+
+            peer.Dispose();
+            yield return Wait(1.0);
+            Debug.Log($"{Tag}host left, lobby status: {LobbyStatus()} match={MatchRunning}");
+            Debug.Log(Tag + "CLIENT TEST DONE");
+        }
+    }
+}
