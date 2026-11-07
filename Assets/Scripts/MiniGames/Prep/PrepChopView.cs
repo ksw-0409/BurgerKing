@@ -27,6 +27,8 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private Veggie[] veggies;
         [Tooltip("다 다졌을 때 채소 하나가 쪼개지는 조각 수")]
         [SerializeField, Min(1)] private int maxPieces = 14;
+        [Tooltip("채소 스프라이트가 자기 색을 가진 도트 그림이면 켠다. 끄면 흰 도형에 재료 대표색을 입힌다")]
+        [SerializeField] private bool spritesHaveColor = true;
         [Tooltip("조각 하나의 최소 크기 (통짜 대비 배율)")]
         [SerializeField, Range(0.05f, 1f)] private float minPieceScale = 0.18f;
         [Tooltip("조각마다 크기가 들쭉날쭉한 정도")]
@@ -95,6 +97,9 @@ namespace BurgerCoop.MiniGames
             if (hintText != null) hintText.gameObject.SetActive(true);
         }
 
+        // 도트 그림은 제 색 그대로(흰색을 곱함) 쓰고, 조각은 밝기만 조금씩 다르게 한다
+        private Color TintOf(IngredientType type) => spritesHaveColor ? Color.white : IngredientVisuals.ColorOf(type);
+
         // 통짜 채소 Image를 복제해 조각 풀을 만든다. 조각 배치는 채소 번호를 시드로 고정해 매번 같은 모양이다.
         private void BuildPieces()
         {
@@ -118,7 +123,7 @@ namespace BurgerCoop.MiniGames
                 angles[v] = new float[maxPieces];
                 shades[v] = new Color[maxPieces];
 
-                Color baseColor = IngredientVisuals.ColorOf(veg.type);
+                Color baseColor = TintOf(veg.type);
                 for (int k = 0; k < maxPieces; k++)
                 {
                     if (k > 0)
@@ -166,7 +171,7 @@ namespace BurgerCoop.MiniGames
                     rect.anchoredPosition = centers[v] + (whole ? Vector2.zero : offsets[v][k] * veg.spreadRadius * spread01);
                     rect.sizeDelta = veg.wholeSize * (whole ? 1f : scale * sizes[v][k]);
                     rect.localRotation = Quaternion.Euler(0f, 0f, whole ? 0f : angles[v][k]);
-                    piece.color = whole ? IngredientVisuals.ColorOf(veg.type) : shades[v][k];
+                    piece.color = whole ? TintOf(veg.type) : shades[v][k];
                 }
             }
         }
@@ -219,7 +224,7 @@ namespace BurgerCoop.MiniGames
             chips.Add(chip.gameObject);
             var rect = chip.rectTransform;
             rect.sizeDelta = Vector2.one * chipSize * UnityEngine.Random.Range(0.7f, 1.2f);
-            Color c = IngredientVisuals.ColorOf(veggies[v].type);
+            Color c = TintOf(veggies[v].type);
             chip.color = c;
 
             Vector2 start = centers[v];

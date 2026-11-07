@@ -229,7 +229,7 @@ namespace BurgerCoop.Tests
                 {
                     // 활동 상태가 상대 화면까지 가는지 본다. 유실이 있어도 최신 상태 전송으로 도착해야 한다.
                     yield return Wait(1.0, pump);
-                    Debug.Log($"{Tag}remote activity={net.Remote.GetComponent<PlayerAvatar>().Activity} label={net.Remote.transform.Find("ActivityLabel").GetComponent<TextMesh>().text}");
+                    Debug.Log($"{Tag}remote activity={net.Remote.GetComponent<PlayerAvatar>().Activity}");
                 }
                 if (station == StationId.Dish)
                 {

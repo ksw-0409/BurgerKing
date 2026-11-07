@@ -19,6 +19,9 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private RectTransform bunWhole;
         [SerializeField] private RectTransform bunLeft;
         [SerializeField] private RectTransform bunRight;
+        [Tooltip("반쪽 안의 통 번 그림 (반쪽은 Mask). 비우면 반쪽 Image를 그대로 늘려 그린다")]
+        [SerializeField] private RectTransform bunLeftArt;
+        [SerializeField] private RectTransform bunRightArt;
         [Tooltip("칼이 좌우로 움직이는 범위. 번 너비와 맞추면 번 양끝이 마커 0/1")]
         [SerializeField] private float travelWidth = 300f;
 
@@ -130,6 +133,9 @@ namespace BurgerCoop.MiniGames
             bunRight.sizeDelta = new Vector2(rightW, height);
             bunLeft.anchoredPosition = leftRest;
             bunRight.anchoredPosition = rightRest;
+            // 도트 번이 늘어나지 않게, 반쪽 안의 통 번 그림을 원래 자리에 두고 반쪽 칸으로 잘라 보인다
+            PlaceArt(bunLeftArt, leftRest, height);
+            PlaceArt(bunRightArt, rightRest, height);
 
             bunWhole.gameObject.SetActive(false);
             bunLeft.gameObject.SetActive(true);
@@ -163,6 +169,15 @@ namespace BurgerCoop.MiniGames
                 });
                 yield return new WaitForSeconds(starInterval);
             }
+        }
+
+        private void PlaceArt(RectTransform art, Vector2 pieceRest, float height)
+        {
+            if (art == null) return;
+            art.anchorMin = art.anchorMax = new Vector2(0.5f, 0.5f);
+            art.sizeDelta = new Vector2(bunWhole.sizeDelta.x, height);
+            art.anchoredPosition = -pieceRest;
+            art.localRotation = Quaternion.identity;
         }
 
         private static IEnumerator Animate(float duration, System.Action<float> step)

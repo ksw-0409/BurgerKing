@@ -13,10 +13,6 @@ namespace BurgerCoop.Kitchen
         private const float InterpolationDelay = 0.1f;
         private const int MaxSamples = 16;
         private const float ClockOffsetSmoothing = 0.1f;
-        private const float LabelHeight = 0.8f;
-        private const int LabelSortingOrder = 20;
-        private const int LabelFontSize = 48;
-        private const float LabelScale = 0.05f;
 
         private static readonly Color RemoteTint = new Color(0.45f, 0.8f, 1f, 1f);
 
@@ -35,7 +31,6 @@ namespace BurgerCoop.Kitchen
         private readonly List<Sample> samples = new List<Sample>();
         private PlayerAvatar avatar;
         private Rigidbody2D body;
-        private TextMesh activityLabel;
         private Vector2 target;
         private float clockOffset;   // 내 시계 - 상대 시계. 평균 전송 지연도 여기에 포함된다
         private bool hasClockOffset;
@@ -52,14 +47,6 @@ namespace BurgerCoop.Kitchen
 
             var bodySprite = transform.Find("Body")?.GetComponent<SpriteRenderer>();
             if (bodySprite != null) bodySprite.color = RemoteTint;
-
-            CreateActivityLabel();
-            avatar.ActivityChanged += ShowActivity;
-        }
-
-        private void OnDestroy()
-        {
-            if (avatar != null) avatar.ActivityChanged -= ShowActivity;
         }
 
         // sentAt은 상대 시계로 보낸 시각이다. 도착 시각으로 재생하면 네트워크 지터가 그대로 움직임에 보인다.
@@ -98,42 +85,6 @@ namespace BurgerCoop.Kitchen
                 return Vector2.Lerp(older.Position, newer.Position, t);
             }
             return samples[0].Position;
-        }
-
-        // 애니메이션이 생기기 전까지 머리 위 글자로 상대가 무엇을 하는지 보여준다.
-        private void CreateActivityLabel()
-        {
-            var go = new GameObject("ActivityLabel");
-            go.transform.SetParent(transform, false);
-            go.transform.localPosition = Vector3.up * LabelHeight;
-            go.transform.localScale = Vector3.one * LabelScale;
-
-            activityLabel = go.AddComponent<TextMesh>();
-            activityLabel.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            activityLabel.fontSize = LabelFontSize;
-            activityLabel.anchor = TextAnchor.LowerCenter;
-            activityLabel.alignment = TextAlignment.Center;
-            activityLabel.color = Color.white;
-
-            var labelRenderer = go.GetComponent<MeshRenderer>();
-            labelRenderer.sharedMaterial = activityLabel.font.material;
-            labelRenderer.sortingOrder = LabelSortingOrder;
-        }
-
-        private void ShowActivity(PlayerActivity activity) => activityLabel.text = ActivityText(activity);
-
-        private static string ActivityText(PlayerActivity activity)
-        {
-            switch (activity)
-            {
-                case PlayerActivity.PlayingBun: return "BUN";
-                case PlayerActivity.PlayingPatty: return "GRILLING";
-                case PlayerActivity.PlayingStack: return "STACKING";
-                case PlayerActivity.Washing: return "WASHING";
-                case PlayerActivity.Serving: return "SERVING";
-                case PlayerActivity.Chopping: return "CHOPPING";
-                default: return "";
-            }
         }
     }
 }

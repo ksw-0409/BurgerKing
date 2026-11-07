@@ -97,10 +97,10 @@ namespace BurgerCoop.MiniGames
 
                 view.HideGauge();
                 GetSideStatus(logic.RoundIndex, out float progress, out bool burnt);
-                yield return view.PlayOutcome(logic.RoundIndex, logic.LastOutcome, view.PattyColor(progress, burnt));
+                yield return view.PlayOutcome(logic.RoundIndex, logic.LastOutcome, view.LookOf(progress, burnt));
 
                 if (IsFlipRound(logic.RoundIndex))
-                    yield return view.PlayFlip(view.PattyColor(0f, false));   // 반대쪽 면은 다시 생고기
+                    yield return view.PlayFlip(view.LookOf(0f, false));   // 반대쪽 면은 다시 생고기
 
                 yield return new WaitForSeconds(settings.roundGap);
             }

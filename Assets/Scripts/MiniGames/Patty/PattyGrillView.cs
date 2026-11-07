@@ -4,6 +4,22 @@ using UnityEngine.UI;
 
 namespace BurgerCoop.MiniGames
 {
+    // 패티 한 면의 모습. Cook 0 = 생고기, 1 = 다 익음. Char 0 = 안 탐, 1 = 새까맣게 탐.
+    public struct PattyLook
+    {
+        public float Cook;
+        public float Char;
+
+        public PattyLook(float cook, float charAmount)
+        {
+            Cook = cook;
+            Char = charAmount;
+        }
+
+        public static PattyLook Lerp(PattyLook a, PattyLook b, float t) =>
+            new PattyLook(Mathf.Lerp(a.Cook, b.Cook, t), Mathf.Lerp(a.Char, b.Char, t));
+    }
+
     // 로직 값을 UI에 반영만 한다. 모든 요소는 Image(스프라이트 슬롯)라 도트 아트로 교체해도 코드 수정이 없다.
     // 성공/퍼펙트 구간은 Image Type=Filled, Radial360, Origin=Top, Clockwise 로 가정한다.
     // 화면 중앙에는 패티 굽는 화면이 있고, 스킬체크 게이지는 라운드마다 그 주변 랜덤 위치에 뜬다.
@@ -23,12 +39,18 @@ namespace BurgerCoop.MiniGames
         [Header("패티 (중앙)")]
         [SerializeField] private RectTransform pattyRect;
         [SerializeField] private Image pattyImage;
+        [Tooltip("생고기 그림 위에 겹친 익은 패티 그림. 익은 정도만큼 보인다. 비우면 pattyImage에 색을 입힌다")]
+        [SerializeField] private Image cookedLayer;
+        [Tooltip("익은 그림 위에 겹친 탄 패티 그림")]
+        [SerializeField] private Image burntLayer;
         [SerializeField] private Color rawColor = new Color(0.85f, 0.15f, 0.15f, 1f);      // 처음엔 빨간 생고기
         [SerializeField] private Color cookedColor = new Color(0.45f, 0.26f, 0.14f, 1f);
         [SerializeField] private Color burntColor = new Color(0.08f, 0.07f, 0.07f, 1f);
-        [Tooltip("한 면에 탄 라운드가 있으면 이 비율만큼 탄 색을 섞는다")]
+        [Tooltip("한 면에 탄 라운드가 있으면 이 비율만큼 탄 모습을 섞는다")]
         [SerializeField, Range(0f, 1f)] private float burntBlend = 0.5f;
         [SerializeField] private float outcomeDuration = 0.15f;
+
+        private PattyLook currentLook;
 
         [Header("패티 뒤집기")]
         [SerializeField] private float flipDuration = 0.35f;
@@ -49,7 +71,7 @@ namespace BurgerCoop.MiniGames
         {
             HideGauge();
             SetNeedle(0f);
-            pattyImage.color = rawColor;
+            ApplyLook(new PattyLook(0f, 0f));
             pattyRect.localScale = Vector3.one;
             pattyRect.anchoredPosition = Vector2.zero;
             for (int i = 0; i < roundDots.Length; i++)
@@ -60,11 +82,24 @@ namespace BurgerCoop.MiniGames
             starPop.Hide();
         }
 
-        // 익은 정도(0~1)와 탄 여부로 패티 색을 계산한다. 0 = 생고기(빨강), 1 = 완전히 익음.
-        public Color PattyColor(float cookProgress, bool burnt)
+        // 익은 정도(0~1)와 탄 여부로 패티 모습을 정한다. 0 = 생고기, 1 = 완전히 익음.
+        public PattyLook LookOf(float cookProgress, bool burnt) =>
+            new PattyLook(Mathf.Clamp01(cookProgress), burnt ? burntBlend : 0f);
+
+        // 생고기 그림 위에 익은 그림과 탄 그림을 겹쳐, 투명도로 익는 모습을 보인다.
+        // 겹친 그림이 없으면 예전처럼 한 장에 색을 입힌다.
+        private void ApplyLook(PattyLook look)
         {
-            Color c = Color.Lerp(rawColor, cookedColor, Mathf.Clamp01(cookProgress));
-            return burnt ? Color.Lerp(c, burntColor, burntBlend) : c;
+            currentLook = look;
+            if (cookedLayer == null || burntLayer == null)
+            {
+                Color c = Color.Lerp(rawColor, cookedColor, look.Cook);
+                pattyImage.color = Color.Lerp(c, burntColor, look.Char);
+                return;
+            }
+            pattyImage.color = Color.white;
+            cookedLayer.color = new Color(1f, 1f, 1f, look.Cook);
+            burntLayer.color = new Color(1f, 1f, 1f, look.Char);
         }
 
         // 게이지를 랜덤 위치(angle01, radius01은 로직이 시드로 정한 0~1 값)에 띄운다.
@@ -112,16 +147,16 @@ namespace BurgerCoop.MiniGames
         }
 
         // 결과에 맞춰 점 색을 바꾸고, 패티를 목표 색으로 익힌다. 성공은 튀어 오르고 실패는 흔들린다.
-        public IEnumerator PlayOutcome(int roundIndex, PattyRoundOutcome outcome, Color pattyTargetColor)
+        public IEnumerator PlayOutcome(int roundIndex, PattyRoundOutcome outcome, PattyLook target)
         {
             if (roundIndex >= 0 && roundIndex < roundDots.Length)
                 roundDots[roundIndex].color = DotColor(outcome);
 
             bool success = outcome == PattyRoundOutcome.Success || outcome == PattyRoundOutcome.Perfect;
-            Color from = pattyImage.color;
+            PattyLook from = currentLook;
             yield return UiTween.Animate(outcomeDuration, t =>
             {
-                pattyImage.color = Color.Lerp(from, pattyTargetColor, t);
+                ApplyLook(PattyLook.Lerp(from, target, t));
                 if (success)
                 {
                     pattyRect.localScale = Vector3.one * (1f + 0.15f * Mathf.Sin(t * Mathf.PI));
@@ -136,8 +171,8 @@ namespace BurgerCoop.MiniGames
             pattyRect.anchoredPosition = Vector2.zero;
         }
 
-        // 패티를 위로 띄워 뒤집는다. 가장 얇아지는 순간(뒤집히는 중간)에 반대쪽 면 색으로 바뀐다.
-        public IEnumerator PlayFlip(Color newSideColor)
+        // 패티를 위로 띄워 뒤집는다. 가장 얇아지는 순간(뒤집히는 중간)에 반대쪽 면 모습으로 바뀐다.
+        public IEnumerator PlayFlip(PattyLook newSide)
         {
             bool swapped = false;
             yield return UiTween.Animate(flipDuration, t =>
@@ -147,7 +182,7 @@ namespace BurgerCoop.MiniGames
                 if (!swapped && t >= 0.5f)
                 {
                     swapped = true;
-                    pattyImage.color = newSideColor;
+                    ApplyLook(newSide);
                 }
             });
             pattyRect.localScale = Vector3.one;
