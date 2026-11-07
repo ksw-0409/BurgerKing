@@ -94,7 +94,7 @@ namespace BurgerCoop.Kitchen
             var s = Game.State;
             moneyText.text = $"MONEY  {s.Money}";
             platesText.text = $"PLATES  CLEAN {s.CleanPlates}   DIRTY {s.DirtyPlates}   VEGGIES {s.PrepServings}/{s.MaxPrepServings}";
-            ticketsText.text = $"TICKETS WAITING  {s.PendingTickets}";
+            ticketsText.text = $"ORDERS  {s.Orders.Count}/{s.MaxActiveOrders}";
 
             builder.Clear();
             foreach (var order in s.Orders)

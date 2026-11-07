@@ -8,7 +8,6 @@ namespace BurgerCoop.Core
         public int DirtyPlates;
         public int PrepServings;
         public int ServedCount;
-        public int[] Tickets;
         public OrderSnapshot[] Orders;
     }
 

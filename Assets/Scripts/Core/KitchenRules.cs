@@ -5,7 +5,7 @@ namespace BurgerCoop.Core
 {
     public enum StationId : byte
     {
-        Order = 0,
+        Order = 0,   // 주문은 이제 자동으로 생겨 쓰지 않는다. 번호가 메시지에 실리므로 다른 값이 밀리지 않게 남겨 둔다.
         Bun = 1,
         Patty = 2,
         Stack = 3,
@@ -53,9 +53,6 @@ namespace BurgerCoop.Core
         {
             switch (station)
             {
-                case StationId.Order:
-                    if (state.PendingTickets <= 0) return "NO TICKET WAITING";
-                    return state.HasOrderRoom ? null : "TOO MANY ORDERS - FINISH SOME FIRST";
                 case StationId.Bun:
                     return state.AnyWaiting(OrderStep.Bun) ? null : "NO ORDER NEEDS A BUN";
                 case StationId.Patty:
@@ -82,7 +79,6 @@ namespace BurgerCoop.Core
 
             switch (station)
             {
-                case StationId.Order: return TakeTicket();
                 case StationId.Serve: return Serve();
                 case StationId.Bun: return ClaimStep(playerId, station, OrderStep.Bun);
                 case StationId.Patty: return ClaimStep(playerId, station, OrderStep.Patty);
@@ -128,12 +124,6 @@ namespace BurgerCoop.Core
                     state.ReleaseClaim(session.Order, StepOf(session.Station));
                     return null;
             }
-        }
-
-        private InteractOutcome TakeTicket()
-        {
-            if (!state.TryTakeTicket(out Order order)) return InteractOutcome.Reject("NO TICKET WAITING");
-            return new InteractOutcome { Accepted = true, OrderId = order.Id, Notice = $"ORDER #{order.Id} TAKEN" };
         }
 
         private InteractOutcome Serve()

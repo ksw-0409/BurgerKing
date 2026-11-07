@@ -4,12 +4,12 @@
 
 ## 게임 소개
 
-손님 주문서가 일정 간격으로 들어오면 주방의 각 스테이션에서 미니게임을 플레이해 버거를 완성합니다.
+손님 주문이 일정 간격으로 자동으로 쌓이면(최대 4개, 화면 하단에 표시) 주방의 각 스테이션에서 미니게임을 플레이해 버거를 완성합니다.
 미니게임 결과는 별(★)로 환산되며, 별 합계에 따라 버거 등급(S/A/B/C/D)과 판매 가격이 결정됩니다.
 
 ### 진행 순서
 
-1. **주문 접수** — 주문 스테이션에서 손님 주문서를 받습니다.
+1. **주문** — 시작하자마자 1개, 이후 5초마다 자동으로 생깁니다. 4개가 차면 멈추고, 하나를 서빙하면 5초 뒤 다시 생깁니다.
 2. **번 굽기** — 게이지 타이밍 미니게임
 3. **패티 굽기** — 그릴 미니게임
 4. **재료 쌓기** — 레시피대로 재료를 드래그해 쌓기 (깨끗한 접시 필요)
@@ -60,9 +60,9 @@ Assets/
 
 ## 코드 구성
 
-- `Core/GameManager` — 한 판을 총괄하는 싱글톤 (`GameManager.Instance`). KitchenState 생성, 주문서 생성, 연출 이벤트
+- `Core/GameManager` — 한 판을 총괄하는 싱글톤 (`GameManager.Instance`). KitchenState 생성, 주문 자동 생성, 연출 이벤트
 - `Core/KitchenState` — 주방의 모든 게임 상태와 규칙 (Unity 비의존, 상태 변경은 명령 메서드로만)
-- `Kitchen/Station` — 상호작용 가능한 스테이션의 기반 클래스 (`MiniGameStation`, `OrderStation`, `ServeStation`)
+- `Kitchen/Station` — 상호작용 가능한 스테이션의 기반 클래스 (`MiniGameStation`, `ServeStation`)
 - `MiniGames/IMiniGame`, `MiniGameHost` — 미니게임 공통 인터페이스와 실행 호스트
 - 각 미니게임은 `Logic`(순수 로직) / `View`(표시) / `Settings`(밸런스 값)로 분리
 

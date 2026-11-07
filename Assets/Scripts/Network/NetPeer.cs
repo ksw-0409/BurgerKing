@@ -12,7 +12,7 @@ namespace BurgerCoop.Network
     // 접속 절차와 끊김 감지를 맡는다. 호스트는 한 명만 받고, 클라이언트는 응답이 올 때까지 접속 요청을 반복한다.
     public class NetPeer : IDisposable
     {
-        public const byte ProtocolVersion = 3;   // 메시지 형식이 바뀌면 올린다
+        public const byte ProtocolVersion = 4;   // 메시지 형식이 바뀌면 올린다
         public const int DefaultPort = 7777;
 
         private const double HelloInterval = 0.5;

@@ -111,7 +111,7 @@ namespace BurgerCoop.Tests
         }
 
         private static string Describe(KitchenState s) =>
-            $"money={s.Money} clean={s.CleanPlates} dirty={s.DirtyPlates} prep={s.PrepServings} served={s.ServedCount} orders={s.Orders.Count} tickets={s.PendingTickets}";
+            $"money={s.Money} clean={s.CleanPlates} dirty={s.DirtyPlates} prep={s.PrepServings} served={s.ServedCount} orders={s.Orders.Count}";
 
         private static void Compare(string label, KitchenState a, KitchenState b)
         {
@@ -136,7 +136,7 @@ namespace BurgerCoop.Tests
 
             var peer = NetPeer.Client(new UdpTransport(0) { SimulatedLoss = loss, SimulatedDelayMs = delayMs },
                 ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
-            var replica = new KitchenState(0, 3, PricingRules.Default, 4, 0);
+            var replica = new KitchenState(0, PricingRules.Default, 4, 0);
 
             bool started = false;
             bool hasResponse = false;
@@ -186,7 +186,7 @@ namespace BurgerCoop.Tests
                 yield return null;
             }
             var net = UnityEngine.Object.FindFirstObjectByType<NetworkGame>();
-            Debug.Log($"{Tag}started={started} replica tickets={replica.PendingTickets} remote={(net.Remote != null)}");
+            Debug.Log($"{Tag}started={started} replica orders={replica.Orders.Count} remote={(net.Remote != null)}");
 
             // 3번째 접속과 버전이 다른 접속은 거절되어야 한다.
             string fullReason = null, versionReason = null;
@@ -200,7 +200,7 @@ namespace BurgerCoop.Tests
             wrong.Dispose();
 
             // 시작 인분이 설정에 따라 0일 수 있으므로 손질을 먼저 한다.
-            StationId[] plan = { StationId.Prep, StationId.Order, StationId.Bun, StationId.Patty, StationId.Stack, StationId.Serve, StationId.Dish };
+            StationId[] plan = { StationId.Prep, StationId.Bun, StationId.Patty, StationId.Stack, StationId.Serve, StationId.Dish };
             int requestId = 0;
             foreach (var station in plan)
             {
@@ -289,7 +289,7 @@ namespace BurgerCoop.Tests
             PressMenu("SinglePlayerButton");
             yield return WaitForMatch();
             var soloPlayer = GameObject.Find("Player");
-            Debug.Log($"{Tag}solo: match={MatchRunning} commands={Game.Commands?.GetType().Name} tickets={Game.State.PendingTickets} pos={soloPlayer.transform.position:F2} locked={soloPlayer.GetComponent<PlayerAvatar>().MovementLocked} lobbyActive={Lobby() != null}");
+            Debug.Log($"{Tag}solo: match={MatchRunning} commands={Game.Commands?.GetType().Name} orders={Game.State.Orders.Count} pos={soloPlayer.transform.position:F2} locked={soloPlayer.GetComponent<PlayerAvatar>().MovementLocked} lobbyActive={Lobby() != null}");
             Debug.Log(Tag + "TIMEOUT TEST DONE");
         }
 
@@ -336,7 +336,7 @@ namespace BurgerCoop.Tests
             peer.SendReliable(NetMessages.InteractRequest(1, (StationId)250));
 
             // 상태를 바꾸는 메시지를 비신뢰성 채널로 보내면 무시해야 한다.
-            peer.SendUnreliable(NetMessages.InteractRequest(2, StationId.Order), Now);
+            peer.SendUnreliable(NetMessages.InteractRequest(2, StationId.Serve), Now);
 
             // 위치가 NaN이면 버리고, 다음 정상 위치는 적용해야 한다.
             peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = float.NaN, Y = float.PositiveInfinity }), Now);
@@ -348,9 +348,9 @@ namespace BurgerCoop.Tests
             Debug.Log($"{Tag}unreliable request ignored: {!responses.ContainsKey(2) && Game.State.Orders.Count == ordersBefore}");
 
             // 그 뒤로도 정상 요청이 처리되어야 한다. 순서 보장 채널이 막히지 않았다는 뜻이다.
-            peer.SendReliable(NetMessages.InteractRequest(3, StationId.Order));
+            peer.SendReliable(NetMessages.InteractRequest(3, StationId.Serve));
             yield return Wait(1.0, pump);
-            Debug.Log($"{Tag}valid request after bad ones: accepted={(responses.TryGetValue(3, out var valid) && valid.Accepted)} connected={peer.IsConnected} rtt={peer.SmoothedRtt * 1000.0:F1}ms");
+            Debug.Log($"{Tag}valid request after bad ones: answered={responses.ContainsKey(3)} connected={peer.IsConnected} rtt={peer.SmoothedRtt * 1000.0:F1}ms");
 
             peer.Dispose();
             yield return Wait(1.0);
@@ -388,7 +388,7 @@ namespace BurgerCoop.Tests
             }
             input.text = "127.0.0.1";
 
-            var state = new KitchenState(4, 3, PricingRules.Default, 4, 2);
+            var state = new KitchenState(4, PricingRules.Default, 4, 2);
             var rules = new KitchenRules(state);
             var transport = new UdpTransport(NetPeer.DefaultPort);
             var peer = NetPeer.Host(transport, ContentHash);
@@ -399,7 +399,7 @@ namespace BurgerCoop.Tests
                     var type = (NetMessageType)r.ReadByte();
                     if (type == NetMessageType.ClientReady)
                     {
-                        state.AddTicket(Game.ResolveRecipe(0));
+                        state.TryAddOrder(Game.ResolveRecipe(0), out _);
                         peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
                         peer.SendReliable(NetMessages.MatchStart());
                         return;
@@ -429,15 +429,6 @@ namespace BurgerCoop.Tests
 
             var avatar = GameObject.Find("Player").GetComponent<PlayerAvatar>();
             yield return Wait(0.5, pump);
-            Find(StationId.Order).Interact(avatar);
-            yield return Wait(0.5, pump);
-            while (avatar.MovementLocked && Now < deadline)
-            {
-                pump();
-                yield return null;
-            }
-
-            yield return Wait(0.5, pump);
             Find(StationId.Bun).Interact(avatar);
             while (!Game.Session.IsPlaying && Now < deadline)
             {
@@ -461,7 +452,7 @@ namespace BurgerCoop.Tests
             PressMenu("SinglePlayerButton");
             yield return WaitForMatch();
             var player = GameObject.Find("Player").GetComponent<PlayerAvatar>();
-            Debug.Log($"{Tag}solo after drop: match={MatchRunning} locked={player.MovementLocked} tickets={Game.State.PendingTickets} orders={Game.State.Orders.Count}");
+            Debug.Log($"{Tag}solo after drop: match={MatchRunning} locked={player.MovementLocked} orders={Game.State.Orders.Count}");
             Debug.Log(Tag + "VANISH TEST DONE");
         }
 
@@ -474,7 +465,7 @@ namespace BurgerCoop.Tests
 
         private static IEnumerator ClientRoutine(float loss, int delayMs)
         {
-            var state = new KitchenState(4, 3, PricingRules.Default, 4, 2);
+            var state = new KitchenState(4, PricingRules.Default, 4, 2);
             var rules = new KitchenRules(state);
             var peer = NetPeer.Host(new UdpTransport(NetPeer.DefaultPort) { SimulatedLoss = loss, SimulatedDelayMs = delayMs }, ContentHash);
             Vector2 remotePosition = Vector2.zero;
@@ -499,7 +490,7 @@ namespace BurgerCoop.Tests
                     var type = (NetMessageType)r.ReadByte();
                     if (type == NetMessageType.ClientReady)
                     {
-                        state.AddTicket(Game.ResolveRecipe(0));
+                        state.TryAddOrder(Game.ResolveRecipe(0), out _);
                         sendSnapshot();
                         peer.SendReliable(NetMessages.MatchStart());
                     }
@@ -542,29 +533,15 @@ namespace BurgerCoop.Tests
             var avatar = player.GetComponent<PlayerAvatar>();
             Debug.Log($"{Tag}match={MatchRunning} commands={Game.Commands?.GetType().Name} start={player.transform.position:F2} remote={(net.Remote != null)} lobbyActive={Lobby() != null}");
 
-            // 1) 실제 주문 장소: 응답이 오면 팝업이 뜨며 이동이 잠긴다.
             Station Find(StationId id)
             {
                 foreach (var s in Station.All) if (s.Id == id) return s;
                 return null;
             }
 
+            // 1) 주문은 호스트가 시작할 때 만들어 스냅샷으로 와 있어야 한다.
             yield return Wait(1.0, pump);
-            Debug.Log($"{Tag}before order: {Describe(Game.State)}");
-            Find(StationId.Order).Interact(avatar);
-            Debug.Log($"{Tag}pending right after request={Game.Commands.HasPendingRequest}");
-            deadline = Now + StepTimeout;
-            while (Game.Commands.HasPendingRequest && Now < deadline)
-            {
-                pump();
-                yield return null;
-            }
-            Debug.Log($"{Tag}order response: locked={avatar.MovementLocked} orders={Game.State.Orders.Count}");
-            while (avatar.MovementLocked && Now < deadline)
-            {
-                pump();
-                yield return null;
-            }
+            Debug.Log($"{Tag}orders at start: {Describe(Game.State)}");
 
             // 2) 실제 번 미니게임: 입력 없이 시간 초과로 끝나고 결과가 신뢰성 전송으로 호스트에 가야 한다.
             Find(StationId.Bun).Interact(avatar);

@@ -1,5 +1,6 @@
 using BurgerCoop.MiniGames;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace BurgerCoop.Kitchen
 {
@@ -15,15 +16,15 @@ namespace BurgerCoop.Kitchen
         [Tooltip("시작할 때 이미 다져 둔 인분 수")]
         [Min(0)] public int startPrepServings = 2;
 
-        [Header("손님 주문서")]
-        [Tooltip("새 주문서가 생기는 간격 (초)")]
-        [Min(1f)] public float ticketInterval = 12f;
-        [Tooltip("받지 않은 주문서가 최대 몇 장까지 쌓이는지")]
-        [Range(1, 64)] public int maxPendingTickets = 3;
-        [Tooltip("받아 둔 주문이 최대 몇 개까지 동시에 진행되는지. 주방 상태 전체가 패킷 하나에 들어가도록 상한을 둔다")]
-        [Range(1, 64)] public int maxActiveOrders = 32;
-        [Tooltip("시작할 때 이미 와 있는 주문서 수")]
-        [Min(0)] public int initialTickets = 1;
+        [Header("손님 주문")]
+        [Tooltip("새 주문이 생기는 간격 (초). 주문이 가득 차 있는 동안은 세지 않는다")]
+        [FormerlySerializedAs("ticketInterval")]
+        [Min(1f)] public float orderInterval = 5f;
+        [Tooltip("주문이 최대 몇 개까지 쌓이는지 (진행 중 포함). 주방 상태 전체가 패킷 하나에 들어가도록 상한을 둔다")]
+        [Range(1, 64)] public int maxActiveOrders = 4;
+        [Tooltip("판이 시작되자마자 생기는 주문 수")]
+        [FormerlySerializedAs("initialTickets")]
+        [Min(0)] public int initialOrders = 1;
         [Tooltip("0이면 매번 다른 순서, 0이 아니면 항상 같은 순서 (테스트/동기화용)")]
         public int randomSeed = 0;
         [Tooltip("주문서마다 이 목록에서 레시피를 고른다")]
@@ -66,7 +67,6 @@ namespace BurgerCoop.Kitchen
             }
 
             Add(maxPrepServings);
-            Add(maxPendingTickets);
             Add(maxActiveOrders);
 
             foreach (var recipe in menu ?? System.Array.Empty<StackRecipe>())

@@ -135,9 +135,6 @@ namespace BurgerCoop.Network
             w.Write(s.PrepServings);
             w.Write(s.ServedCount);
 
-            w.Write((byte)s.Tickets.Length);
-            foreach (int ticket in s.Tickets) w.Write((short)ticket);
-
             w.Write((byte)s.Orders.Length);
             foreach (var o in s.Orders)
             {
@@ -161,9 +158,6 @@ namespace BurgerCoop.Network
                 PrepServings = r.ReadInt32(),
                 ServedCount = r.ReadInt32(),
             };
-
-            s.Tickets = new int[r.ReadByte()];
-            for (int i = 0; i < s.Tickets.Length; i++) s.Tickets[i] = r.ReadInt16();
 
             s.Orders = new OrderSnapshot[r.ReadByte()];
             for (int i = 0; i < s.Orders.Length; i++)

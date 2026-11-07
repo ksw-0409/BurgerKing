@@ -16,12 +16,14 @@ namespace BurgerCoop.Tests
                            PattyDoneness.Medium, index);
 
         private static KitchenState NewState(int plates = 4, int prep = 2) =>
-            new KitchenState(plates, 3, PricingRules.Default, 4, prep);
+            new KitchenState(plates, PricingRules.Default, 4, prep);
+
+        private static void AddOrder(KitchenState state, int recipe) =>
+            Assert.IsTrue(state.TryAddOrder(Recipe(recipe), out _));
 
         // 주문 하나를 쌓기 직전까지 진행한다.
         private static void TakeAndFinishBunPatty(KitchenRules rules)
         {
-            rules.Interact(Host, StationId.Order);
             var bun = rules.Interact(Host, StationId.Bun);
             rules.Complete(Host, bun.SessionId, 3, 0);
             var patty = rules.Interact(Host, StationId.Patty);
@@ -33,7 +35,7 @@ namespace BurgerCoop.Tests
         {
             var state = NewState();
             var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
+            AddOrder(state, 0);
 
             TakeAndFinishBunPatty(rules);
             var stack = rules.Interact(Client, StationId.Stack);
@@ -54,8 +56,7 @@ namespace BurgerCoop.Tests
         {
             var state = NewState();
             var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
-            rules.Interact(Host, StationId.Order);
+            AddOrder(state, 0);
 
             Assert.IsTrue(rules.Interact(Host, StationId.Bun).Accepted);
             Assert.IsFalse(rules.Interact(Client, StationId.Bun).Accepted);
@@ -66,8 +67,8 @@ namespace BurgerCoop.Tests
         {
             var state = NewState(plates: 1);
             var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
-            state.AddTicket(Recipe(1));
+            AddOrder(state, 0);
+            AddOrder(state, 1);
             TakeAndFinishBunPatty(rules);
             TakeAndFinishBunPatty(rules);
 
@@ -98,8 +99,7 @@ namespace BurgerCoop.Tests
         {
             var state = NewState();
             var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
-            rules.Interact(Host, StationId.Order);
+            AddOrder(state, 0);
             var bun = rules.Interact(Host, StationId.Bun);
 
             Assert.IsNull(rules.Complete(Client, bun.SessionId, 3, 0));
@@ -118,8 +118,7 @@ namespace BurgerCoop.Tests
         {
             var state = NewState();
             var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
-            rules.Interact(Host, StationId.Order);
+            AddOrder(state, 0);
             var bun = rules.Interact(Host, StationId.Bun);
 
             rules.Complete(Host, bun.SessionId, 99, 0);
@@ -132,7 +131,7 @@ namespace BurgerCoop.Tests
         {
             var state = NewState();
             var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
+            AddOrder(state, 0);
             TakeAndFinishBunPatty(rules);
             int plates = state.CleanPlates;
             int prep = state.PrepServings;
@@ -150,9 +149,9 @@ namespace BurgerCoop.Tests
         {
             var host = NewState();
             var rules = new KitchenRules(host);
-            host.AddTicket(Recipe(0));
-            host.AddTicket(Recipe(1));
-            host.AddTicket(Recipe(2));
+            AddOrder(host, 0);
+            AddOrder(host, 1);
+            AddOrder(host, 2);
             TakeAndFinishBunPatty(rules);
             rules.Interact(Host, StationId.Stack);
 
@@ -161,8 +160,7 @@ namespace BurgerCoop.Tests
 
             Assert.AreEqual(host.CleanPlates, client.CleanPlates);
             Assert.AreEqual(host.PrepServings, client.PrepServings);
-            Assert.AreEqual(2, client.PendingTickets);
-            Assert.AreEqual(1, client.Orders.Count);
+            Assert.AreEqual(3, client.Orders.Count);
 
             var a = host.Orders[0];
             var b = client.Orders[0];
@@ -179,8 +177,7 @@ namespace BurgerCoop.Tests
         {
             var host = NewState();
             var rules = new KitchenRules(host);
-            host.AddTicket(Recipe(0));
-            rules.Interact(Host, StationId.Order);
+            AddOrder(host, 0);
 
             var client = NewState();
             client.ApplySnapshot(host.CreateSnapshot(), Recipe);
@@ -195,30 +192,41 @@ namespace BurgerCoop.Tests
         }
 
         [Test]
-        public void OrderLimitBlocksTakingMoreTickets()
+        public void OrderLimitBlocksMoreOrders()
         {
-            var state = new KitchenState(4, 3, PricingRules.Default, 4, 2, maxActiveOrders: 1);
-            var rules = new KitchenRules(state);
-            state.AddTicket(Recipe(0));
-            state.AddTicket(Recipe(1));
+            var state = NewState();
 
-            Assert.IsTrue(rules.Interact(Host, StationId.Order).Accepted);
-            Assert.AreEqual("TOO MANY ORDERS - FINISH SOME FIRST", rules.Interact(Client, StationId.Order).Reason);
-            Assert.AreEqual(1, state.PendingTickets);
+            for (int i = 0; i < 4; i++) AddOrder(state, i);
+
+            Assert.IsFalse(state.HasOrderRoom);
+            Assert.IsFalse(state.TryAddOrder(Recipe(4), out _));
+            Assert.AreEqual(4, state.Orders.Count);
         }
 
-        // 설정 상한(주문서 64, 주문 64)을 모두 채워도 스냅샷이 패킷 하나에 들어가야 한다. 조각내기가 없기 때문이다.
+        [Test]
+        public void ServingMakesRoomForANewOrder()
+        {
+            var state = NewState();
+            var rules = new KitchenRules(state);
+            for (int i = 0; i < 4; i++) AddOrder(state, i);
+
+            TakeAndFinishBunPatty(rules);
+            var stack = rules.Interact(Host, StationId.Stack);
+            rules.Complete(Host, stack.SessionId, 3, 0);
+            rules.Interact(Host, StationId.Serve);
+
+            Assert.IsTrue(state.HasOrderRoom);
+            Assert.IsTrue(state.TryAddOrder(Recipe(4), out Order added));
+            Assert.AreEqual(5, added.Id);
+        }
+
+        // 설정 상한(주문 64)을 모두 채워도 스냅샷이 패킷 하나에 들어가야 한다. 조각내기가 없기 때문이다.
         [Test]
         public void LargestSnapshotFitsInOnePacket()
         {
             const int limit = 64;
-            var state = new KitchenState(4, limit, PricingRules.Default, 4, 2, limit);
-            for (int i = 0; i < limit; i++)
-            {
-                state.AddTicket(Recipe(i));
-                Assert.IsTrue(state.TryTakeTicket(out _));
-            }
-            for (int i = 0; i < limit; i++) state.AddTicket(Recipe(i));
+            var state = new KitchenState(4, PricingRules.Default, 4, 2, limit);
+            for (int i = 0; i < limit; i++) Assert.IsTrue(state.TryAddOrder(Recipe(i), out _));
 
             byte[] packet = NetMessages.StateSnapshot(state.CreateSnapshot());
             Assert.LessOrEqual(packet.Length, ReliableChannel.MaxPayload);
@@ -229,7 +237,7 @@ namespace BurgerCoop.Tests
         {
             var host = NewState();
             var rules = new KitchenRules(host);
-            host.AddTicket(Recipe(0));
+            AddOrder(host, 0);
             TakeAndFinishBunPatty(rules);
             var client = NewState();
             client.ApplySnapshot(host.CreateSnapshot(), Recipe);

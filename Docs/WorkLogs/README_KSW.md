@@ -253,3 +253,68 @@
 - 게임 중에 메뉴로 돌아가는 버튼이 없다. 요청 범위 밖이라 넣지 않았다.
 - 글자는 영어다. 한글 폰트가 아직 없다는 `KitchenHud`의 기존 판단을 따랐다. 제목 `BURGER CO-OP`은 게임명이 미정이라 임시다.
 - `Assets/Scenes/ResultScene.unity`는 이번 흐름과 연결하지 않았다.
+
+## 2026-11-07 주문 자동 생성과 하단 주문서
+
+### 구현
+- 주문서 대기열과 ORDER 장소를 없앴다. 이제 주문이 자동으로 생긴다. 시작하자마자 1개, 이후 5초마다 1개씩 최대 4개까지 생긴다(진행 중 포함). 4개가 차 있는 동안은 타이머가 돌지 않고, 3개가 되면 그때부터 5초 뒤에 새 주문이 생긴다. (`GameManager.Update`, `KitchenState.TryAddOrder`)
+- `KitchenSettings`: `ticketInterval`를 `orderInterval`(5)로, `initialTickets`를 `initialOrders`(1)로 바꾸고 `FormerlySerializedAs`를 붙였다. `maxActiveOrders`는 4로, `maxPendingTickets`는 제거했다(접속 해시에서도 뺐다).
+- 스냅샷에서 Tickets를 빼서 `ProtocolVersion`을 4로 올렸다. `StationId.Order = 0`은 번호가 밀리지 않도록 남겨 두었고 쓰지 않는다.
+- 새 `Kitchen/OrderRail.cs`는 주문서를 화면 하단에 오래된 순으로 왼쪽부터 놓는다. 주문 Id 목록을 이전과 비교해서 동작하므로 클라이언트도 스냅샷만으로 같은 연출이 나온다.
+  - 새 주문: 미니게임 중이 아니면 왼쪽에 작게 떴다가 하단 자기 칸으로 들어가고, 미니게임 중이면 자기 칸에서 바로 튀어나온다.
+  - 서빙: 오른쪽으로 날아가 사라지고 남은 주문서가 빈칸을 메운다. 계산서(`ReceiptPopup`)는 그대로다.
+- `OrderStation.cs`, `OrderTicketPopup.cs`를 삭제했다. `Main.unity`에서 `Station_Order`와 `OrderTicketPopup` 2개(Canvas 아래, 루트의 빈 오브젝트)를 지우고 Canvas에 `OrderRail`을 추가했다. 위치는 `MiniGameContainer` 뒤, `ReceiptPopup` 앞이다.
+- 하단 주문서에 가리지 않도록 `PromptText`를 y=300으로, `HintText`를 y=255로 올렸다.
+- HUD의 `TICKETS WAITING n`을 `ORDERS n/max`로 바꿨다.
+- 테스트 수정: `KitchenRulesTests`는 주문을 직접 추가하도록 바꾸고 한도와 서빙 후 빈자리 테스트로 교체했다. `NetworkE2E`에서는 ORDER 장소 단계를 지웠다.
+- 문서: `README.md`, `MULTIPLAYER_PLAN.md`, `AGENTS.md`의 주문서 받기 설명을 고쳤다.
+
+### 확인한 것
+- 컴파일 오류 0, 경고 0
+- 혼자 하기 플레이 모드: 주문 생성 시각 0, 5, 10, 15초, 4개에서 멈춤. 33.27초에 서빙해 3개가 되었고 38.27초에 새 주문이 생겼다. 화면 캡처로 하단 배치, 빈칸 메우기, 오른쪽 퇴장, 계산서를 확인했다.
+
+### 확인하지 못한 것, 알려진 문제
+- 사용자 요청으로 이후 테스트는 사용자가 한다. 왼쪽 등장에서 하단으로 들어가는 중간 모습, 미니게임 중 추가, HUD 글자 위치 변경 후 화면, 단위 테스트와 `Tools/Network Test`는 실행하지 않았다.
+- 하단 주문서는 진행 상태(번, 패티 완료 여부)를 보여주지 않는다. 진행 상태는 기존처럼 오른쪽 위 목록에 나온다.
+- 미니게임 화면과 하단 주문서가 겹칠 수 있다(요청대로 미니게임 중에도 하단에 쌓인다).
+
+## 2026-11-07 하단 주문서는 제목만 보이게
+
+### 구현
+- 하단 주문서는 제목 줄(이름, 굽기, 번호)만 화면 안에 보이고, 가격과 재료 목록은 화면 아래 밖으로 나간다. 왼쪽에 처음 뜰 때는 전체가 보이고, 하단으로 들어가면서 몸통이 화면 밖으로 내려간다.
+- `OrderTicketView.HeaderHeight`를 추가했다. 주문서 위쪽 가장자리부터 제목 아래쪽까지의 높이를 실제 배치 결과로 재므로 제목이 두 줄이어도 맞는다.
+- `OrderRail`: 피벗을 위쪽 가장자리로 바꾸고, 칸의 y를 `HeaderHeight * railScale + peekPadding`으로 두었다. `bottomMargin`을 `peekPadding`(8)으로 바꿨고, `railScale`은 0.8, `slotSpacing`은 310, `introPosition`은 (-760, 700)이다. 씬의 컴포넌트 값도 같이 맞췄다.
+- `Main.unity`: 지난번에 올렸던 `PromptText`를 y=150으로, `HintText`를 y=105로 다시 내렸다.
+
+### 확인한 것
+- 컴파일 오류 0, 경고 0
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트하기로 해서 실행하지 않았다. 제목이 화면 아래 가장자리에 딱 맞게 보이는지, 안내 글자와 겹치지 않는지는 확인이 필요하다. 조정은 `OrderRail`의 `peekPadding`과 `railScale`로 한다.
+
+## 2026-11-07 하단 주문서 보이는 높이 통일
+
+### 구현
+- 제목 길이에 따라 한 줄, 두 줄로 바뀌어 보이는 높이가 달랐다. 이제 모든 주문서가 같은 높이만큼 보인다.
+- `OrderRail.MeasurePeekHeight`: 판이 시작될 때 메뉴의 모든 레시피를 화면 밖의 임시 주문서에 한 번씩 채워 보고, 가장 높은 제목을 기준으로 삼는다(`높이 * railScale + peekPadding`). 슬롯별 높이(`Slot.Peek`)는 지웠다.
+- 제목이 끝난 뒤로 더 보이도록 `peekPadding`을 8에서 24로 올렸다(씬 값 포함). 제목이 한 줄인 주문서는 그 아래 가격 줄 일부가 함께 보일 수 있다.
+- 보이는 높이가 늘어나서 `PromptText`를 y=175로, `HintText`를 y=130으로 올렸다.
+
+### 확인한 것
+- 컴파일 오류 0, 경고 0
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 제목 칸 두 줄 고정, 미니게임을 주문서 위로
+
+### 구현
+- `OrderTicketView.FixTitleToTwoLines`: 폰트를 정한 뒤 두 줄 문자열의 높이를 재고, 제목의 `LayoutElement.minHeight`로 고정한다. 그래서 짧은 제목도 두 줄 높이를 차지한다(가운데 정렬). 프리팹은 바꾸지 않았다. 쌓기 미니게임 오른쪽의 전체 주문서(`SideOrderPanel`)도 같은 프리팹이라 함께 적용된다.
+- 이제 모든 주문서의 제목 높이가 같다. `OrderRail.MeasurePeekHeight`는 그대로 두어도 같은 값을 낸다.
+- `Main.unity`: `OrderRail`을 `MiniGameContainer` 앞(형제 7번)으로 옮겼다. 같은 Canvas에서는 뒤의 형제가 위에 그려지므로, 미니게임 화면이 하단 주문서 위에 그려진다. 옆 주문서와 계산서는 미니게임보다 위에 그려지는 기존 순서를 유지했다.
+
+### 확인한 것
+- 컴파일 오류 0, 경고 0
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다.

@@ -17,12 +17,39 @@ namespace BurgerCoop.Kitchen
         public RectTransform Rect => (RectTransform)transform;
         public CanvasGroup Group => GetComponent<CanvasGroup>();
 
+        // 주문서 위쪽 가장자리부터 제목 아래쪽까지의 높이 (배율 적용 전 로컬 단위). Fill 뒤에 읽는다.
+        // 제목이 두 줄로 줄바꿈되어도 맞도록 실제 배치 결과로 잰다. 배율이 0이면 잴 수 없으므로 보이는 상태에서 읽어야 한다.
+        public float HeaderHeight
+        {
+            get
+            {
+                var corners = new Vector3[4];
+                titleText.rectTransform.GetWorldCorners(corners);
+                float titleBottom = Rect.InverseTransformPoint(corners[0]).y;
+                return Rect.rect.yMax - titleBottom;
+            }
+        }
+
         private void Awake()
         {
             // 한글이 나오는 OS 폰트를 쓴다 (폰트 에셋이 생기면 프리팹의 Text 폰트를 직접 지정해도 된다)
             var font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "맑은 고딕", "Arial" }, 20);
             foreach (var t in GetComponentsInChildren<Text>(true)) t.font = font;
             rowTemplate.SetActive(false);
+            FixTitleToTwoLines();
+        }
+
+        // 제목 길이에 따라 한 줄, 두 줄로 바뀌면 주문서마다 제목 칸 높이가 달라진다.
+        // 항상 두 줄 높이를 차지하게 고정해 하단 줄에서 모든 주문서가 같은 모양으로 보이게 한다. 폰트가 정해진 뒤에 잰다.
+        private void FixTitleToTwoLines()
+        {
+            var element = titleText.GetComponent<LayoutElement>();
+            if (element == null) element = titleText.gameObject.AddComponent<LayoutElement>();
+
+            string keep = titleText.text;
+            titleText.text = "가\n가";
+            element.minHeight = titleText.preferredHeight;
+            titleText.text = keep;
         }
 
         public void Fill(Order order)

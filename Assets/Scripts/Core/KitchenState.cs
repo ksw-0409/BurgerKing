@@ -37,8 +37,6 @@ namespace BurgerCoop.Core
     public class KitchenState
     {
         private readonly List<Order> orders = new List<Order>();
-        private readonly Queue<RecipeInfo> tickets = new Queue<RecipeInfo>();
-        private readonly int maxPendingTickets;
         private readonly int maxActiveOrders;
         private readonly PricingRules pricing;
         private int nextOrderId = 1;
@@ -49,44 +47,33 @@ namespace BurgerCoop.Core
         public int PrepServings { get; private set; }
         public int MaxPrepServings { get; }
         public int PrepMissing => MaxPrepServings - PrepServings;
-        public int PendingTickets => tickets.Count;
         public int ServedCount { get; private set; }
         public IReadOnlyList<Order> Orders => orders;
+        public int MaxActiveOrders => maxActiveOrders;
         public bool HasOrderRoom => orders.Count < maxActiveOrders;
 
         public event Action Changed;
         public event Action<ServeResult> Served;
 
-        public KitchenState(int startCleanPlates, int maxPendingTickets, PricingRules pricing,
-                            int maxPrepServings = 4, int startPrepServings = 4, int maxActiveOrders = 32)
+        public KitchenState(int startCleanPlates, PricingRules pricing,
+                            int maxPrepServings = 4, int startPrepServings = 4, int maxActiveOrders = 4)
         {
             this.maxActiveOrders = Math.Max(maxActiveOrders, 1);
             CleanPlates = Math.Max(startCleanPlates, 0);
             MaxPrepServings = Math.Max(maxPrepServings, 1);
             PrepServings = Math.Max(0, Math.Min(startPrepServings, MaxPrepServings));
-            this.maxPendingTickets = Math.Max(maxPendingTickets, 0);
             this.pricing = pricing ?? PricingRules.Default;
         }
 
         public PricingRules Pricing => pricing;
 
-        // 손님이 주문서를 냈다. 대기 한도가 차 있으면 받지 않는다.
-        public bool AddTicket(RecipeInfo recipe)
-        {
-            if (recipe == null || recipe.Ingredients.Count == 0 || tickets.Count >= maxPendingTickets) return false;
-
-            tickets.Enqueue(recipe);
-            Changed?.Invoke();
-            return true;
-        }
-
-        // 1) 주문서 받기: 가장 오래 기다린 주문서로 주문을 만든다.
-        public bool TryTakeTicket(out Order order)
+        // 1) 손님 주문: 진행 중 주문이 한도보다 적으면 바로 주문을 만든다. 한도가 차 있으면 받지 않는다.
+        public bool TryAddOrder(RecipeInfo recipe, out Order order)
         {
             order = null;
-            if (tickets.Count == 0 || !HasOrderRoom) return false;
+            if (recipe == null || recipe.Ingredients.Count == 0 || !HasOrderRoom) return false;
 
-            order = new Order(nextOrderId++, tickets.Dequeue());
+            order = new Order(nextOrderId++, recipe);
             orders.Add(order);
             Changed?.Invoke();
             return true;
@@ -216,9 +203,6 @@ namespace BurgerCoop.Core
 
         public KitchenSnapshot CreateSnapshot()
         {
-            var ticketIndexes = new List<int>();
-            foreach (var ticket in tickets) ticketIndexes.Add(ticket.MenuIndex);
-
             var orderSnapshots = new OrderSnapshot[orders.Count];
             for (int i = 0; i < orders.Count; i++)
             {
@@ -241,7 +225,6 @@ namespace BurgerCoop.Core
                 DirtyPlates = DirtyPlates,
                 PrepServings = PrepServings,
                 ServedCount = ServedCount,
-                Tickets = ticketIndexes.ToArray(),
                 Orders = orderSnapshots,
             };
         }
@@ -254,9 +237,6 @@ namespace BurgerCoop.Core
             DirtyPlates = snapshot.DirtyPlates;
             PrepServings = snapshot.PrepServings;
             ServedCount = snapshot.ServedCount;
-
-            tickets.Clear();
-            foreach (int index in snapshot.Tickets) tickets.Enqueue(resolveRecipe(index));
 
             var next = new List<Order>(snapshot.Orders.Length);
             foreach (var s in snapshot.Orders)

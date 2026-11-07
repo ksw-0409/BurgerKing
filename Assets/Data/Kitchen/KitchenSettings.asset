@@ -15,9 +15,8 @@ MonoBehaviour:
   startCleanPlates: 4
   maxPrepServings: 4
   startPrepServings: 0
-  ticketInterval: 12
-  maxPendingTickets: 3
-  initialTickets: 1
+  orderInterval: 5
+  initialOrders: 1
   randomSeed: 0
   menu:
   - {fileID: 11400000, guid: dca1e5baf06b075439e3337cd745e1ca, type: 2}

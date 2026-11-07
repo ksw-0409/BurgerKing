@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace BurgerCoop.Core
 {
-    // 한 판의 주방을 총괄하는 싱글톤. KitchenState를 들고 있고, 손님 주문서를 일정 간격으로 만든다.
+    // 한 판의 주방을 총괄하는 싱글톤. KitchenState를 들고 있고, 손님 주문을 일정 간격으로 만든다.
     // 장소/HUD/플레이어는 GameManager.Instance를 통해 상태와 미니게임 프리팹에 접근한다.
     // 다른 스크립트의 Awake보다 먼저 Instance가 잡히도록 실행 순서를 앞당긴다.
     [DefaultExecutionOrder(-100)]
@@ -25,7 +25,7 @@ namespace BurgerCoop.Core
         [SerializeField] private GameObject prepPrefab;
 
         private System.Random random;
-        private float ticketTimer;
+        private float orderTimer;
         private bool matchRunning;
         private bool isAuthority;
 
@@ -44,10 +44,6 @@ namespace BurgerCoop.Core
         // 짧은 안내 문구 (HUD가 구독)
         public event Action<string> Message;
         public void Notify(string text) => Message?.Invoke(text);
-
-        // 주문서를 받았다 (주문서 팝업이 구독)
-        public event Action<Order, PlayerAvatar> OrderTaken;
-        public void NotifyOrderTaken(Order order, PlayerAvatar player) => OrderTaken?.Invoke(order, player);
 
         // 미니게임 옆에 띄울 주문서가 바뀌었다 (null이면 닫기). 옆 주문서 패널이 구독
         public event Action<Order, SideOrderStyle> SideOrderChanged;
@@ -71,11 +67,11 @@ namespace BurgerCoop.Core
             }
             Instance = this;
 
-            State = new KitchenState(settings.startCleanPlates, settings.maxPendingTickets, settings.ToPricing(),
+            State = new KitchenState(settings.startCleanPlates, settings.ToPricing(),
                                      settings.maxPrepServings, settings.startPrepServings, settings.maxActiveOrders);
             Rules = new KitchenRules(State);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
-            ticketTimer = 0f;
+            orderTimer = 0f;
 
             State.Served += result => Notify(ServedText(result));
         }
@@ -88,7 +84,8 @@ namespace BurgerCoop.Core
             matchRunning = true;
 
             if (!authority) return;
-            for (int i = 0; i < settings.initialTickets; i++) State.AddTicket(PickRecipe());
+            orderTimer = 0f;
+            for (int i = 0; i < settings.initialOrders; i++) State.TryAddOrder(PickRecipe(), out _);
         }
 
         public static string ServedText(ServeResult result) =>
@@ -109,14 +106,21 @@ namespace BurgerCoop.Core
 
         private void Update()
         {
-            // 주문서 타이머와 랜덤은 원본을 가진 쪽에서만 돈다. 클라이언트는 스냅샷으로 받는다.
+            // 주문 타이머와 랜덤은 원본을 가진 쪽에서만 돈다. 클라이언트는 스냅샷으로 받는다.
             if (!matchRunning || !isAuthority) return;
 
-            ticketTimer += Time.deltaTime;
-            if (ticketTimer < settings.ticketInterval) return;
+            // 주문이 가득 차 있는 동안은 세지 않는다. 하나가 빠지면 그때부터 간격만큼 기다려 새 주문이 온다.
+            if (!State.HasOrderRoom)
+            {
+                orderTimer = 0f;
+                return;
+            }
 
-            ticketTimer = 0f;
-            State.AddTicket(PickRecipe());   // 대기 한도가 차 있으면 알아서 거절된다
+            orderTimer += Time.deltaTime;
+            if (orderTimer < settings.orderInterval) return;
+
+            orderTimer = 0f;
+            State.TryAddOrder(PickRecipe(), out _);
         }
 
         private RecipeInfo PickRecipe()
