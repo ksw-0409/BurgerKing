@@ -105,6 +105,7 @@ GameObject:
   - component: {fileID: 8952470118681277977}
   - component: {fileID: 5131352996245464708}
   - component: {fileID: 9112180466715606322}
+  - component: {fileID: 1838086290556033282}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -229,7 +230,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 61937400af75bc84cb489d83405c8d87, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.PlayerInteractor
-  game: {fileID: 0}
+--- !u!114 &1838086290556033282
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2581883446592221735}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 20261847116ac874ebc1913b58c9a068, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.HeldItemIcon
+  icons: {fileID: 11400000, guid: 67be553b2d9c2fb4f85af56b38534eb9, type: 2}
+  fallbackColor: {r: 0.85, g: 0.85, b: 0.85, a: 1}
+  height: 0.75
+  size: 0.4
 --- !u!1 &5891842248265545524
 GameObject:
   m_ObjectHideFlags: 0

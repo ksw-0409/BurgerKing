@@ -54,9 +54,7 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private float chipDistance = 90f;
         [SerializeField] private float chipSize = 26f;
 
-        [Header("게이지 / 안내")]
-        [SerializeField] private Image progressBar;                // Filled Horizontal
-        [SerializeField] private Text countText;
+        [Header("안내")]
         [SerializeField] private Text hintText;
         [SerializeField, Min(0f)] private float hintBlinkSpeed = 5f;
 
@@ -145,7 +143,7 @@ namespace BurgerCoop.MiniGames
         }
 
         // 진행도(0~1)에 따라 채소마다 조각 수를 늘리고, 조각은 작아지며 넓게 퍼진다. 0 = 통짜, 1 = 잘게 다짐.
-        public void SetChop(float progress01, int servingsDone, int totalServings)
+        public void SetChop(float progress01)
         {
             float p = Mathf.Clamp01(progress01);
             int count = 1 + Mathf.RoundToInt(p * (maxPieces - 1));
@@ -171,9 +169,6 @@ namespace BurgerCoop.MiniGames
                     piece.color = whole ? IngredientVisuals.ColorOf(veg.type) : shades[v][k];
                 }
             }
-
-            if (progressBar != null) progressBar.fillAmount = p;
-            if (countText != null) countText.text = $"{servingsDone} / {totalServings}";
         }
 
         // 칼질 한 번: 칼이 채소를 번갈아 가며 쾅 내려찍고, 맞은 채소가 눌리고 부스러기가 튄다.

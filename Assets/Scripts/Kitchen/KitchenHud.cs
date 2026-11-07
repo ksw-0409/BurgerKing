@@ -68,32 +68,33 @@ namespace BurgerCoop.Kitchen
                 return;
             }
 
-            hintText.text = Game.Session.IsPlaying ? "" : "WASD MOVE   SPACE INTERACT";
+            hintText.text = Game.Session.IsPlaying ? "" : "WASD MOVE   E PICK UP / PLACE   SPACE INTERACT   ESC PUT BACK";
+
+            // 쌓기대처럼 장소와 E 자리가 겹치면 두 안내를 나란히 띄운다
+            var spot = interactor.SpotTarget;
+            string spotPrompt = spot == null ? "" : spot.PromptFor(interactor.Avatar);
+            string spotPart = string.IsNullOrEmpty(spotPrompt) ? "" : $"[E] {spotPrompt}";
 
             var target = interactor.Target;
             if (target == null)
             {
-                promptText.text = "";
+                promptText.text = spotPart;
+                promptText.color = promptReadyColor;
                 return;
             }
 
-            if (interactor.TargetAvailable)
-            {
-                promptText.text = $"[SPACE] {target.Label}";
-                promptText.color = promptReadyColor;
-            }
-            else
-            {
-                promptText.text = $"{target.Label}: {interactor.TargetReason}";
-                promptText.color = promptBlockedColor;
-            }
+            string stationPart = interactor.TargetAvailable
+                ? $"[SPACE] {target.Label}"
+                : $"{target.Label}: {interactor.TargetReason}";
+            promptText.text = spotPart.Length == 0 ? stationPart : $"{spotPart}     {stationPart}";
+            promptText.color = interactor.TargetAvailable || spotPart.Length > 0 ? promptReadyColor : promptBlockedColor;
         }
 
         private void Refresh()
         {
             var s = Game.State;
             moneyText.text = $"MONEY  {s.Money}";
-            platesText.text = $"PLATES  CLEAN {s.CleanPlates}   DIRTY {s.DirtyPlates}   VEGGIES {s.PrepServings}/{s.MaxPrepServings}";
+            platesText.text = "";   // 깨끗한 접시는 PlateStockView가 아이콘으로, 더러운 접시는 반환구에 쌓아 보여준다
             ticketsText.text = $"ORDERS  {s.Orders.Count}/{s.MaxActiveOrders}";
 
             builder.Clear();

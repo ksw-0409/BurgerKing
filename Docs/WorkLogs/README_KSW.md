@@ -318,3 +318,289 @@
 
 ### 확인하지 못한 것
 - 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 주방 배치 수정 (예시.png)
+
+### 구현
+- `KitchenTilemapBuilder.Layout`을 `Assets/Art/BackGround/예시.png` 시안에 맞췄다. 나머지 칸은 그대로다.
+  - 번 나누기(`tile_cut_bun`)를 맨 윗줄 11번 칸에서 1번 칸(도마 왼쪽)으로 옮겼다. `Station_Bun` 위치는 (-8, 4.875)이다.
+  - 서빙 창구를 한 칸 내려 위에서 4~5번 줄(0부터 셈)에 두었다. 소스 아래에 벽 한 칸이 생긴다. `Station_Serve` 위치는 (9, 0.375)이다.
+  - 예전 배치에서 빠졌던 접시 반환(`tile_plates_return`, 코드 `r`)을 서빙 창구 바로 아래 6번 줄에 다시 넣었다. 장소 기능은 없고 그림과 충돌만 있다.
+- 지난 작업에서 ORDER 장소를 없앴는데 빌더에 `Station_Order` 위치가 남아 있어 실행 때마다 오류가 났다. 해당 항목과 `StationWithoutTile`을 지웠고, 라벨은 항상 끈다.
+- `Tools/Kitchen/Build Tilemap`을 실행해 `Main.unity`를 다시 만들고 저장했다.
+
+### 확인한 것
+- 컴파일 오류 0, 빌드 메뉴 실행 중 오류와 경고 0. 장소 위치가 의도한 값으로 옮겨진 것을 확인했다.
+
+### 확인하지 못한 것
+- 플레이 화면과 상호작용 거리(번 나누기가 벽 모서리에 있어 닿기 쉬운지)는 사용자가 테스트한다.
+
+## 2026-11-07 주방 배치 추가 수정
+
+### 구현 (`KitchenTilemapBuilder.Layout`)
+- 번 나누기 바로 오른쪽에 붙어 있던 도마 1칸을 벽으로 바꿨다. 도마는 2칸이 되었고, `Station_Prep`을 두 칸의 가운데(-5.5, 4.875)로 옮겼다.
+- 왼쪽 창고 5개(토마토, 고기, 번, 양상추, 치즈)를 2칸 내렸다(2~6번 줄에서 4~8번 줄로). 바로 아래에 있던 쓰레기통도 겹치지 않도록 같이 2칸 내려 9번 줄에 두었다.
+- 접시 반환을 1칸 내려 7번 줄에 두었다. 서빙 창구(4~5번 줄)와의 사이에 벽이 한 칸 생긴다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`를 저장했다.
+
+### 확인한 것
+- 컴파일 오류 0, 빌드 메뉴 실행 중 오류와 경고 0
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 창고 1칸 올림
+
+- 왼쪽 창고 5개를 1칸 올렸다(4~8번 줄에서 3~7번 줄로). 쓰레기통은 9번 줄에 그대로 두어, 치즈 창고와 쓰레기통 사이에 벽이 한 칸 있다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`를 저장했다. 컴파일 오류와 빌드 중 오류는 0이다. 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 창고에서 번 집기
+
+### 구현
+- 재료를 창고에서 옮겨야 작업할 수 있는 구조의 첫 단계로 번만 구현했다. 나머지 재료는 다음 작업에서 한다.
+- 키: E는 창고에서 집고 내려놓기, Space는 지금처럼 장소 상호작용이다.
+- 새 파일
+  - `Kitchen/CarryItem.cs`: 들고 다니는 물건(None, Bun). 위치 메시지에 실리므로 값은 뒤에만 추가한다.
+  - `Kitchen/ItemStorage.cs`: 창고 한 칸. 빈손이면 집고, 같은 물건을 들고 있으면 내려놓고, 다른 물건이면 "HANDS FULL"을 알린다. 재고는 무한이다.
+  - `Kitchen/HeldItemIcon.cs`: 머리 위 아이콘. 지금은 번 색 동그라미이고, 인스펙터 `looks`의 스프라이트 칸에 이미지를 넣으면 그 이미지를 쓴다.
+- `PlayerAvatar.Held`, `SetHeld`, `HeldChanged`를 추가했다. 든 물건은 플레이어 각자의 상태라 호스트의 `KitchenState`에 넣지 않았다.
+- `PlayerInteractor`: E 입력과 가장 가까운 창고(`StorageTarget`)를 추가했다.
+- `Station.PlayerReason`을 추가했다. 주방 규칙을 먼저 검사한 뒤에 본다. `MiniGameStation`은 번을 들고 있지 않으면 번 자르기를 막는다("NEED A BUN - PRESS E AT BUN STORAGE"). 미니게임이 실제로 열릴 때 번을 쓰고, 호스트가 거절하면 번은 남는다.
+- HUD: 창고 근처에서 `[E] TAKE BUN` 또는 `[E] PUT BACK BUN`을 띄운다. 안내 문구에 `E PICK UP`을 추가했다.
+- 네트워크: 위치 메시지에 든 물건 1바이트를 추가해 상대 머리 위에도 아이콘이 보인다. 모르는 값은 빈손으로 처리한다. `ProtocolVersion`을 5로 올렸다.
+- `KitchenTilemapBuilder`: `Storage_Bun` 위치 (-9, -0.125)를 추가했다. Body, Label 자식이 없는 오브젝트도 처리하도록 바꿨다.
+- 씬, 프리팹: `Stations/Storage_Bun`을 추가했다. `Player.prefab`에 `HeldItemIcon`을 붙였고, 씬의 Player는 이 프리팹의 인스턴스라 같이 적용된다.
+- `NetworkE2E`의 번 장소 상호작용 앞에 `SetHeld(CarryItem.Bun)`을 넣었다(실행하지 않음).
+
+### 확인한 것
+- 컴파일 오류 0, 경고 0
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다. 아이콘 크기와 높이는 `HeldItemIcon`의 `size`(0.4)와 `height`(0.75)로 조정한다.
+- 번을 든 채 다른 장소(패티 등)를 쓰는 것은 막지 않았다. 다음 재료 작업 때 규칙을 정해야 한다.
+
+## 2026-11-07 번 창고 아이콘
+
+- 새 `Kitchen/ItemIconArt.cs`: 아이콘 이미지가 없어 16x12 픽셀 번(윗빵, 깨, 아랫빵)을 코드로 그린다. 물건별로 한 번만 만들어 같이 쓴다.
+- `ItemStorage`: 창고 칸 위에 그 물건 아이콘을 띄운다(`icon` 스프라이트 칸이 비어 있으면 기본 아이콘). 창고가 세로로 붙어 있어, 윗칸 창고에 겹치지 않도록 기본 높이를 0.2로 두었다. 크기는 `iconSize`(0.5)로 조정한다.
+- `HeldItemIcon`: 머리 위 아이콘도 동그라미 대신 같은 번 그림을 쓴다. 지정한 이미지 > 기본 아이콘 > 색 동그라미 순이다.
+- 컴파일 오류 0, 경고 0. 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 물건 아이콘 이미지
+
+- 코드로 그리던 번 아이콘(`ItemIconArt.cs`)을 지우고, 픽셀 이미지 파일로 만들어 `Assets/Art/Icons/`에 넣었다. 가져오기 설정은 Sprite, Point 필터, 압축 없음, PPU 16이다.
+  - 지금 쓰는 것: `icon_bun.png`(16x12). `Storage_Bun`의 `icon`과 `Player.prefab`의 `HeldItemIcon.looks`(Bun)에 연결했다.
+  - 다음 작업용으로 미리 그린 것: `icon_meat`, `icon_veggie`(양상추 + 토마토), `icon_plate`, `icon_plate_dirty`, `icon_burger`(모두 16x16).
+- `ItemStorage`는 `icon`이 비어 있으면 창고 아이콘을 띄우지 않는다. `HeldItemIcon`은 스프라이트가 비어 있으면 색 동그라미를 대신 그린다.
+- 컴파일 오류 0. 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 창고 4칸, 고기와 야채 집기, 아이콘 키우기
+
+### 구현
+- 배치: 왼쪽 벽 창고 중 위에서 2번째(갈색 고기 타일 `b`)를 지우고, 아래 창고들을 1칸씩 올렸다. 창고는 3~6번 줄(0부터 셈)의 4칸이다. 7~8번 줄은 벽이고, 쓰레기통은 9번 줄에 그대로 있다. 타일 그림은 바꾸지 않았다.
+- 창고 4칸의 아이콘과 물건은 위에서부터 고기(`Storage_Meat`), 번(`Storage_Bun`), 야채(`Storage_Veggie_1`), 야채(`Storage_Veggie_2`)이다. 위치는 `KitchenTilemapBuilder.StationPositions`에 있다.
+- `CarryItem`에 `Meat = 2`, `Veggie = 3`을 추가했다. 집고 내려놓기와 머리 위 아이콘(`Player.prefab`의 `HeldItemIcon.looks`)까지만 했고, 고기와 야채를 쓰는 규칙은 다음 작업에서 한다.
+- 아이콘 키우기: `ItemStorage.SetHighlighted`, `CanTake`(빈손일 때만 true)를 추가했다. `PlayerInteractor`가 가장 가까운 창고에만 켜고, 대상이 바뀌거나 막히면 끈다. 켜지면 아이콘이 `highlightScale`(1.5)배까지 부드럽게 커진다. 상대 캐릭터는 입력 컴포넌트가 꺼져 있어 내 캐릭터 기준으로만 커진다.
+- 네트워크: 든 물건은 이미 한 바이트로 보내고 모르는 값은 빈손으로 처리하므로 메시지 형식은 같다. `ProtocolVersion`은 올리지 않았다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`를 저장했다.
+
+### 확인한 것
+- 컴파일 오류 0, 빌드 메뉴 오류 0. 창고 4개의 위치, 물건, 아이콘 연결을 확인했다.
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다. 창고가 세로로 붙어 있어서, 아이콘을 키웠을 때 윗칸 아이콘과 겹치는지 확인이 필요하다. 겹치면 `highlightScale`이나 `iconSize`를 줄인다.
+
+## 2026-11-07 창고 아이콘 가운데 정렬, 같은 물건 창고 함께 커지기
+
+- 창고 타일(32x48)은 칸보다 반 칸 높고 아랫줄 타일이 아래쪽을 가린다. 그래서 보이는 면의 가운데는 칸 중심보다 0.5 위다. `ItemStorage.iconHeight` 기본값과 씬 창고 4개의 값을 0.5로 바꿨다. 임시 아이콘을 둔 카메라 렌더(저장하지 않음)로 네 칸 모두 타일 가운데에 오는 것을 확인했다.
+- `PlayerInteractor.SetStorageTarget`: 집을 수 있으면 대상 창고와 같은 물건을 꺼내는 창고를 모두 키운다. 야채 창고 두 칸이 함께 커진다.
+- 컴파일 오류 0. 플레이 화면은 사용자가 테스트한다.
+
+## 2026-11-07 야채를 들어야 다지기, 다지기 1인분 단일 진행
+
+### 구현
+- 다지기 장소(`MiniGameStation`, Kind.Prep)는 야채를 들고 있어야 Space가 활성화된다. 빈손이면 "NEED VEGGIES - PRESS E AT VEGGIE STORAGE"가 뜬다. 번 자르기와 같은 `PlayerReason` 방식이다.
+- 미니게임이 열리면 손의 야채를 쓴다. 다 다지기 전에 Esc로 나가면 다진 것 없이 나가고 야채는 손에 돌아온다.
+- `KitchenRules`: 손질 세션의 인분 수를 모자란 만큼(최대 4)에서 항상 1(`PrepServingsPerChop`)로 바꿨다. 가득 찼을 때 "VEGGIES ARE FULL"은 그대로다.
+- `PrepChopLogic`은 인분 수 인자를 없애고 `pressesPerServing`번 누르면 끝나는 1인분 고정 로직이 됐다. `PrepChopMiniGame`의 `SetServings`, `ServingsDone`, `ProgressChanged`와 `PrepChopSettings.defaultServings`를 지웠다. 결과 값은 항상 1인분이다.
+- `PrepChopView`의 진행 게이지(`progressBar`)와 "n / 4" 숫자(`countText`)를 지우고, 프리팹에서 `ProgressBarBg`, `ServingCount` 오브젝트를 삭제했다. 채소가 쪼개지는 칼질 연출과 안내 문구 깜빡임은 그대로다.
+- `KitchenRulesTests.SinkAndBoardAllowOnePlayerAtATime`의 손질 인분 기대값을 4에서 1로 바꿨다.
+
+### 확인한 것
+- 컴파일 오류 0, 경고 0.
+
+### 확인하지 못한 것
+- 플레이 화면과 테스트 실행은 사용자가 한다. 게이지를 지운 자리에 빈 공간이 남는지 화면 확인이 필요하다.
+- 네트워크 메시지 형식은 바뀌지 않아 `ProtocolVersion`은 그대로다.
+
+## 2026-11-07 손질한 재료 운반, 중앙 전달대, 쌓기대
+
+### 구현
+- 물건 추가: `CarryItem`에 `CutBun`(4), `ChoppedVeggie`(5), `CookedPatty`(6)를 뒤에 추가했다. 아이콘 `icon_bun_cut`, `icon_veggie_chopped`, `icon_patty_cooked`(16x16)를 `Assets/Art/Icons`에 그렸다.
+- 아이콘 표: `ItemIconSet`(`Assets/Data/Kitchen/ItemIconSet.asset`)에 물건별 그림을 모았다. 머리 위 아이콘(`HeldItemIcon`), 전달대, 쌓기대가 같이 쓴다. `HeldItemIcon.looks`는 없앴다.
+- 손은 한 번에 1개만 든다.
+- 미니게임 조건과 결과(`MiniGameStation`):
+  - 번 자르기는 번, 패티 굽기는 고기, 다지기는 야채가 필요하다. 미니게임이 열리면 그 재료를 쓴다.
+  - 끝까지 하면 손에 자른 번 / 구운 패티 / 다진 야채가 들어온다.
+  - 다지기를 Esc로 나가면 야채가 돌아온다.
+- 중앙 전달대(`PassSlot`, `Pass_0`/`Pass_1`): 가운데 기둥 p, i 칸이다. 칸마다 아무 물건이나 1개를 E로 놓거나 집는다. 두 칸이 다 차면 "PASS IS FULL"이다. 놓인 물건은 칸 위에 아이콘으로 보인다.
+- 쌓기대(`StackTray`, 쌓기 조리대 위치):
+  - 자른 번, 다진 야채, 구운 패티를 하나씩 E로 놓는다. 놓인 것은 진하게, 없는 것은 흐리게 세 아이콘이 나란히 보인다.
+  - 셋이 다 놓여야 쌓기 Space가 활성화된다. 쌓기를 시작하면 쌓기대가 비고, 도중에 나가면 돌아온다.
+  - 쌓기대에서 되집기는 없다.
+- 공용 상태: 전달대와 쌓기대는 `KitchenState`(호스트)에 두고 스냅샷으로 맞춘다.
+  - 명령: `TryPlaceOnPass`, `TryTakeFromPass`, `TryPlaceOnTray`
+  - 판정: `KitchenRules.UseSpot(ItemSpot, held)`
+  - 칸 수는 `KitchenSettings.passSlotCount`(2)이고 접속 해시에 들어간다.
+- 공용 다진 채소 개수(`PrepServings`, `maxPrepServings`, `startPrepServings`, `Order.PrepReserved`, HUD의 VEGGIES)는 물건이 대신하므로 지웠다. 쌓기 선점은 접시와 쌓기대 재료를 가져간다(`Order.TrayReserved`).
+- 네트워크: `ItemRequest`(9), `ItemResponse`(10)를 추가하고 스냅샷 형식을 바꿨다. `ProtocolVersion`은 6이다. 클라이언트는 응답을 받은 뒤에 손의 물건을 바꾸고, 기다리는 동안은 E와 Space를 받지 않는다.
+- E 대상: `IItemSpot`(창고, 전달대, 쌓기대 공통)을 만들어 `PlayerInteractor`가 가장 가까운 자리를 고른다. 아이콘 크기 조절은 `SpotIcon`이 맡는다. 쌓기대처럼 장소와 겹치면 HUD에 `[E] ...`와 `[SPACE] ...`를 나란히 띄운다.
+- 테스트 코드: 새 생성자와 쌓기대에 맞췄고, 전달대와 쌓기대 테스트(`PassHoldsOneItemPerSlot`, `StackNeedsFullTray`)를 추가했다. 실행은 안 했다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`를 저장했다.
+
+### 확인한 것
+- 컴파일 오류 0, 빌드 메뉴 오류 0. 전달대 두 칸, 쌓기대 위치, 아이콘 표 연결을 확인했다.
+
+### 확인하지 못한 것
+- 플레이 화면과 테스트 실행은 사용자가 한다.
+- 새 아이콘 3개의 생김새, 쌓기대 아이콘 3개가 조리대 위에서 보기 좋은지, 전달대 두 칸의 E 거리 판정은 화면 확인이 필요하다.
+- 번/패티 별점은 지금처럼 주문에 바로 기록된다. 자른 번과 구운 패티 물건은 별점을 들고 다니지 않는다.
+- 들고 있는 손질 재료를 버릴 곳(쓰레기통)은 아직 없다.
+
+## 2026-11-07 패티 별 1개 이하면 폐기
+
+- `KitchenSettings.minPattyStars`(기본 2)를 추가했다. 패티 굽기 별이 이보다 적으면 패티를 버린다. 접속 해시에 넣어 양쪽 기준이 같게 했다.
+- 호스트(`KitchenRules.Complete`): 기준 미만이면 패티 단계를 끝내지 않고 선점만 푼다(`ReleaseClaim`). 주문은 다시 패티를 기다리고, "PATTY RUINED - GRILL A NEW ONE"을 띄운다. 기준 판정은 `KitchenRules.IsRuinedPatty` 하나로 양쪽이 같이 쓴다.
+- 손(`MiniGameStation`): 기준 미만이면 구운 패티를 주지 않는다. 고기는 이미 썼으므로 빈손이 되고, 고기를 다시 받아 새로 구워야 한다. `RunStep`의 결과물은 결과에 따라 정하도록 바꿨다(번은 항상 자른 번).
+- 별 기준: 레어(1라운드)와 미디엄(2라운드)은 모든 라운드를 실패해 0개일 때, 웰던(3라운드)은 1라운드 이하로 성공했을 때 버려진다.
+- 테스트 `RuinedPattyMustBeGrilledAgain`을 추가했다(실행 안 함). 컴파일 오류 0. 플레이 테스트는 사용자가 한다.
+
+## 2026-11-07 들고 있는 재료의 목적지에 초록 테두리
+
+- 내 캐릭터가 물건을 들고 있으면 그 물건을 가져갈 장소 타일에 깜빡이는 초록 테두리를 띄운다.
+  - 번은 번 자르기, 고기는 패티 굽기, 야채는 다지기로 간다.
+  - 자른 번, 다진 야채, 구운 패티는 쌓기대로 간다. 그 재료가 아직 쌓기대에 없을 때만 띄운다.
+- 목적지가 모두 가운데 벽 건너편이면 빈 전달대 칸도 같이 띄운다. 예를 들어 왼쪽에서 고기를 들면 패티 굽기와 전달대가 뜬다. 벽 위치는 전달대들의 x 평균이다.
+- 새 인터페이스 `IItemDestination`(`Accepts`, `IsRelay`)은 `MiniGameStation`, `StackTray`, `PassSlot`이 구현한다.
+- 새 컴포넌트 `DestinationOutline`이 1x1 스프라이트 4개로 테두리를 그린다. `PlayerInteractor`가 매 프레임 `ShowFor`를 부르고, 미니게임 중이거나 꺼질 때는 모두 끈다. 상대 캐릭터는 입력 컴포넌트가 꺼져 있어 내 기준으로만 뜬다.
+- `Main.unity`: `Station_Bun`, `Station_Prep`, `Station_Patty`, `StackTray`, `Pass_0`, `Pass_1`에 붙였다.
+  - 윗줄 조리대는 size (칸 수, 1.25), offset (0, 0.125)이다.
+  - 전달대는 size (1, 1), offset (0, 0.5)이다.
+- 컴파일 오류 0. 테두리 위치와 두께는 화면 확인이 필요하다(플레이 테스트는 사용자가 한다).
+
+## 2026-11-08 미니게임 결과물이 조리대 위에 떠 있고 E로 집기, 버거를 들어야 서빙
+
+### 구현
+- 번 자르기, 패티 굽기, 다지기, 쌓기가 끝나면 결과물이 손에 바로 들어오지 않는다. 그 조리대 위에 떠 있고, 빈손으로 E를 눌러 집는다. 결과물은 자른 번, 구운 패티, 다진 야채, 버거이다.
+- 떠 있는 결과물은 새 컴포넌트 `StationOutput`이 그린다. 타일 위에서 높이 0.06, 속도 2로 위아래로 움직이고, 집을 수 있으면 커진다. `Station_Bun`, `Station_Patty`, `Station_Prep`, `Station_Stack`에 붙였다. 쌓기는 쌓기대 아이콘 줄과 겹치지 않게 offset (0, 0)으로 두고, 나머지는 (0, 0.125)이다.
+- 공용 상태: 결과물은 `KitchenState`의 결과물 칸(`OutputOf`, `SetOutput`, `TryTakeOutput`)에 있고 스냅샷으로 맞춘다. 누구든 집어 갈 수 있다. `ProtocolVersion`은 7이다.
+- 규칙:
+  - 결과물이 조리대에 남아 있으면 그 조리대를 쓸 수 없다("TAKE THE CUT BUN FIRST" 등).
+  - 번, 패티, 쌓기 조리대도 한 번에 한 명만 쓴다("BUN IN USE" 등).
+  - `ItemSpot`에 `BunOutput`~`StackOutput`(1~4)을 추가하고, 전달대는 `Pass0 = 16`부터로 옮겼다.
+  - 망친 패티는 결과물이 없다.
+- `CarryItem.Burger = 7`을 추가하고 `ItemIconSet`에 `icon_burger`를 넣었다. 물건 이름은 Unity 의존이 없는 `CarryItemNames`로 옮겼다(규칙 문구에서 쓰려고).
+- 서빙(`ServeStation`): 버거를 들고 있어야 하고("NEED A BURGER - TAKE IT FROM THE STACK"), 내보내면 손이 빈다. 버거를 들면 서빙 창에 초록 테두리가 뜬다(size (1, 2), offset (0, 0.5)).
+- `PlayerInteractor`: E 대상은 범위 안에서 지금 쓸 수 있는 자리를 먼저 고른다. 쌓기 조리대에서 쌓기대와 버거 칸이 겹치기 때문이다.
+- 테스트: 헬퍼가 번과 패티 결과물을 집어 가게 고쳤다. `ProductWaitsOnStationUntilTaken`, `StackLeavesBurgerOnStation`을 추가했다(실행 안 함).
+
+### 확인한 것
+- 컴파일 오류 0. 씬의 결과물 컴포넌트 4개와 서빙 테두리, 버거 아이콘 연결을 확인했다.
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다. 떠 있는 위치와 크기, 쌓기 조리대에서 버거와 쌓기대 아이콘이 겹치지 않는지 확인이 필요하다.
+
+## 2026-11-08 접시를 물건으로 운반: 반환구, 설거지, 쌓기대 접시 재고
+
+### 구현
+- `CarryItem`에 `DirtyPlate = 8`, `CleanPlate = 9`를 추가했다. 접시만 여러 장을 한 번에 든다(`CarryItemNames.IsStackable`). 손, 전달대 칸, 결과물 칸은 `ItemStack`(물건 + 개수)으로 바꿨다.
+- 반환구:
+  - 서빙하면 반환구(plates_return 타일, 새 컴포넌트 `PlateReturn`, (9, -2.125))에 더러운 접시가 1장씩 쌓인다.
+  - 빈손으로 E를 누르면 전부 집고, 더러운 접시를 들고 E를 누르면 되돌린다.
+- 전달대: 접시를 놓을 수 있고, 같은 종류의 접시는 한 칸에 합쳐진다. 집으면 칸의 전부를 가져간다.
+- 설거지:
+  - 더러운 접시를 들고 싱크대에서 Space를 누르면 든 수만큼 바로 시작하고, 손이 빈다.
+  - 끝나면 닦은 수만큼 깨끗한 접시가 싱크대 위에 떠 있다(`Station_Dish`의 `StationOutput`, `ItemSpot.DishOutput`). E로 전부 집는다.
+  - Esc로 나가면 다 닦은 접시만 싱크대에 남고, 덜 닦은 접시는 손에 돌아온다.
+  - 호스트는 닦은 수를 0~64로 보정한다.
+- 쌓기대: 깨끗한 접시를 E로 놓으면 전부 `CleanPlates` 재고에 들어간다. 쌓기를 시작하면 재고에서 1장을 쓴다. 재고가 없으면 "NO CLEAN PLATE ON THE STACK"이다.
+- 접시 재고 UI:
+  - 새 UI `PlateStockView`가 Canvas 오른쪽 아래(`PlateStock`)에 있다. 재고 수만큼 접시 아이콘을 가로로 늘어놓고, 위에 "STACK PLATES" 라벨이 있다.
+  - HUD의 PLATES 숫자 줄은 빈 문자열로 바꿨다.
+- 쌓아 그리기: 머리 위 아이콘, 전달대, 결과물, 반환구는 개수만큼 접시를 위로 겹쳐 그린다(새 헬퍼 `StackedIcon`, 최대 5장).
+- 초록 테두리: 더러운 접시를 들면 싱크대에 초록 테두리가 뜬다(`Station_Dish`, size (2, 1.25), offset (0, 0.125)).
+- 네트워크:
+  - PlayerState, ItemRequest, ItemResponse, 스냅샷에 개수가 들어간다.
+  - `ProtocolVersion`은 8이다.
+- `ItemIconSet`에 `icon_plate_dirty`, `icon_plate`를 넣었다. `KitchenTilemapBuilder.StationPositions`에 `PlateReturn`을 추가했다.
+- 테스트(실행 안 함):
+  - `DirtyPlatesAreTakenAllAtOnceFromTheReturn`, `WashedPlatesWaitAtTheSinkAndStockTheTray`, `SamePlatesMergeOnThePass`를 추가했다.
+  - E2E의 설거지 결과 값은 닦은 접시 1장으로 보낸다.
+
+### 확인한 것
+- 컴파일 오류와 경고 0.
+- 씬에서 다음 연결을 확인했다: `PlateReturn`의 위치와 컴포넌트, 싱크대의 결과물과 테두리, `PlateStock`의 `PlateStockView`.
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다. 다음 위치와 크기는 화면에서 봐야 한다:
+  - 반환구 접시 아이콘(높이 0.35)
+  - 싱크대 위 접시
+  - 오른쪽 아래 접시 아이콘(56px, 간격 6, 최대 12개)
+- 시작 시 깨끗한 접시는 `startCleanPlates`만큼 쌓기대 재고에 있다.
+
+## 2026-11-08 접시는 중앙 접시 전달대에, 접시 재고 UI를 겹쳐 쌓기로
+
+### 구현
+- 재료 전달대 두 칸 아래 타일에 접시 전달대를 만들었다(새 컴포넌트 `PlatePass`).
+  - 깨끗한 접시는 `PlatePass_Clean`(n 타일, (0, 0.875))에 놓는다.
+  - 더러운 접시는 `PlatePass_Dirty`(d 타일, (0, -0.125))에 놓는다.
+  - 그 종류 접시를 들고 E를 누르면 전부 놓고, 이미 있으면 위에 쌓인다. 빈손으로 E를 누르면 전부 집는다.
+- 재료 전달대(`PassSlot`)에는 이제 접시를 놓을 수 없다("PUT PLATES ON THE PLATE PASS").
+- 초록 테두리: 접시의 목적지(싱크대, 쌓기대)가 벽 건너편이면 해당 접시 전달대가 뜬다(`IsRelay`).
+- 공용 상태:
+  - `KitchenState`에 `CleanPlatesOnPass`, `DirtyPlatesOnPass`를 추가했다. 명령은 `TryPlaceOnPlatePass`, `TryTakeFromPlatePass`이다.
+  - `ItemSpot`에 `CleanPlatePass = 7`, `DirtyPlatePass = 8`을 추가했다.
+  - 스냅샷에 두 값을 실어 보낸다. `ProtocolVersion`은 9이다.
+- 접시 재고 UI(`PlateStockView`):
+  - "STACK PLATES" 라벨을 지웠다.
+  - 아이콘을 96px로 키우고, 옆으로 32px씩 비켜 겹쳐 쌓는다. 최대 16개까지 그린다.
+- `KitchenTilemapBuilder.StationPositions`에 두 접시 전달대를 추가했다.
+- 테스트: `SamePlatesMergeOnThePass`를 `PlatesGoOnTheirOwnPass`로 바꿨다(실행 안 함).
+
+### 확인한 것
+- 컴파일 오류와 경고 0. 씬의 두 접시 전달대와 테두리, 재고 UI 값을 저장했다.
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 테스트한다. 접시 전달대 아이콘 높이(0.4)와 재고 UI의 겹침 정도는 화면에서 봐야 한다.
+
+## 2026-11-08 Esc로 든 물건 내려놓기: 원래 집었던 곳, 막혔으면 그 이전 자리로
+
+### 구현
+- 걸어 다니며 물건을 들고 있을 때 Esc를 누르면 내려놓는다. 물건은 원래 집었던 곳으로 돌아간다.
+  - 미니게임 중이거나 막 끝난 직후(`Session.IsBlocked`)에는 받지 않는다. 그때 Esc는 미니게임 나가기다.
+- 물건 자취(새 `Core/ItemTrail.cs`):
+  - 손은 든 물건이 거쳐 온 자리 목록(`PlayerAvatar.HeldTrail`)을 가진다.
+  - 공용 자리에 놓으면 호스트의 `KitchenRules`가 그 자리에 자취를 기억해 두고, 집은 사람의 손에 이어 준다.
+  - 예: 창고 -> 전달대 0 -> 상대 손이면 자취는 [Storage, Pass0]이다.
+  - 같은 자리를 다시 거치면 고리를 잘라 낸다. 최대 길이는 8이다.
+- 되돌리기(`KitchenRules.ReturnItem`):
+  - 가장 최근 자리부터 시도하고, 막혀 있으면 그 이전 자리로 보낸다. 창고(`ItemSpot.Storage = 15`)까지 가면 손만 비운다.
+  - 하나도 받을 곳이 없으면 손에 두고 "CAN'T PUT IT BACK - SPOT TAKEN"을 띄운다.
+  - 자리별로 받는 조건:
+    - 재료 전달대: 빈 칸이면 받는다.
+    - 접시 전달대와 반환구: 같은 종류의 접시면 받는다.
+    - 조리대 결과물 칸: 칸이 비었거나 같은 접시가 있으면 받는다(`KitchenState.TryReturnOutput`). 그 조리대에서 미니게임이 진행 중이면 받지 않는다.
+  - 창고에서 바로 꺼낸 물건은 요청 없이 로컬에서 손만 비운다.
+- 설거지와 다지기를 Esc로 나가 손에 돌려받은 접시나 야채는 원래 자취를 유지한다.
+- 네트워크:
+  - `ItemRequest`에 모드(`ItemRequestMode` UseSpot/PutBack)와 자취를 실었다. `ItemResponse`에도 자취를 실었다.
+  - `IKitchenCommands`에 `ReturnItem`을 추가하고, `UseSpot`에 자취 인자를 추가했다.
+  - `ProtocolVersion`은 10이다.
+- HUD 안내 줄에 "ESC PUT BACK"을 추가했다.
+- 테스트 3개를 추가했다(실행 안 함): `PutBackReturnsToWhereItWasTaken`, `PutBackFallsBackToThePreviousSpot`, `PutBackKeepsItemWhenEverySpotIsTaken`.
+
+### 확인한 것
+- 컴파일 오류와 경고 0.
+
+### 확인하지 못한 것
+- 플레이 동작은 사용자가 테스트한다. 특히 미니게임에서 Esc로 나오는 순간 같은 Esc로 물건이 내려놓이지 않는지 확인이 필요하다.

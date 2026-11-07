@@ -1,4 +1,5 @@
 using System;
+using BurgerCoop.Core;
 using BurgerCoop.MiniGames;
 using UnityEngine;
 
@@ -28,6 +29,30 @@ namespace BurgerCoop.Kitchen
             if (Activity == activity) return;
             Activity = activity;
             ActivityChanged?.Invoke(activity);
+        }
+
+        // 손에 든 물건과 개수. 플레이어 각자의 상태라 호스트의 주방 상태에는 없다. 접시만 여러 장을 든다.
+        public CarryItem Held => HeldStack.Item;
+        public int HeldCount => HeldStack.Count;
+        public ItemStack HeldStack { get; private set; }
+        public event Action<ItemStack> HeldChanged;
+        // 든 물건이 거쳐 온 자리 (오래된 것부터). Esc로 내려놓을 때 되돌릴 곳이다. 내 캐릭터에서만 쓴다.
+        public ItemSpot[] HeldTrail { get; private set; } = ItemTrail.Empty;
+
+        public void SetHeld(CarryItem item, int count = 1) => SetHeld(new ItemStack(item, count));
+
+        public void SetHeld(ItemStack stack, ItemSpot[] trail)
+        {
+            HeldTrail = stack.IsEmpty || trail == null ? ItemTrail.Empty : trail;
+            SetHeld(stack);
+        }
+
+        public void SetHeld(ItemStack stack)
+        {
+            if (stack.IsEmpty) HeldTrail = ItemTrail.Empty;
+            if (HeldStack.Item == stack.Item && HeldStack.Count == stack.Count) return;
+            HeldStack = stack;
+            HeldChanged?.Invoke(stack);
         }
 
         public void SetMovementLocked(bool locked) => MovementLocked = locked;

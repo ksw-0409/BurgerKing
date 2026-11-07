@@ -10,11 +10,13 @@ namespace BurgerCoop.Kitchen
         [Header("접시 (병목)")]
         [Min(0)] public int startCleanPlates = 4;
 
-        [Header("손질 재료 (병목)")]
-        [Tooltip("다진 채소를 최대 몇 인분까지 쌓아 둘 수 있는지. 쌓기 1번에 1인분을 쓴다")]
-        [Min(1)] public int maxPrepServings = 4;
-        [Tooltip("시작할 때 이미 다져 둔 인분 수")]
-        [Min(0)] public int startPrepServings = 2;
+        [Header("중앙 전달대 (병목)")]
+        [Tooltip("가운데 기둥 전달대의 칸 수. 칸마다 물건 1개를 놓는다. 씬의 PassSlot 수와 맞춘다")]
+        [Range(1, 8)] public int passSlotCount = 2;
+
+        [Header("패티 굽기")]
+        [Tooltip("이 별 수보다 적게 구우면 패티를 버리고 고기를 다시 가져와 새로 구워야 한다")]
+        [Range(0, 3)] public int minPattyStars = 2;
 
         [Header("손님 주문")]
         [Tooltip("새 주문이 생기는 간격 (초). 주문이 가득 차 있는 동안은 세지 않는다")]
@@ -66,7 +68,8 @@ namespace BurgerCoop.Kitchen
                 hash = (hash ^ (uint)value) * fnvPrime;
             }
 
-            Add(maxPrepServings);
+            Add(passSlotCount);
+            Add(minPattyStars);
             Add(maxActiveOrders);
 
             foreach (var recipe in menu ?? System.Array.Empty<StackRecipe>())

@@ -1,3 +1,5 @@
+using BurgerCoop.Kitchen;
+
 namespace BurgerCoop.Core
 {
     // 호스트가 클라이언트에게 보내는 주방 전체 상태. 레시피는 메뉴 번호만 담는다 (양쪽 메뉴가 같은지는 접속 때 확인).
@@ -6,8 +8,12 @@ namespace BurgerCoop.Core
         public int Money;
         public int CleanPlates;
         public int DirtyPlates;
-        public int PrepServings;
+        public int CleanPlatesOnPass;   // 중앙 접시 전달대
+        public int DirtyPlatesOnPass;
         public int ServedCount;
+        public ItemStack[] PassSlots;   // 전달대 칸별 물건과 개수
+        public bool[] Tray;             // 쌓기대에 놓인 재료. KitchenState.TrayItems 순서
+        public ItemStack[] Outputs;     // 조리대 위 결과물. StationId 번호 순서
         public OrderSnapshot[] Orders;
     }
 
@@ -18,6 +24,6 @@ namespace BurgerCoop.Core
         public int[] Stars;
         public bool[] Claimed;
         public bool PlateReserved;
-        public bool PrepReserved;
+        public bool TrayReserved;
     }
 }

@@ -63,7 +63,7 @@ namespace BurgerCoop.Kitchen
         }
 
         // sentAt은 상대 시계로 보낸 시각이다. 도착 시각으로 재생하면 네트워크 지터가 그대로 움직임에 보인다.
-        public void Push(float sentAt, Vector2 position, Vector2 direction, PlayerActivity activity)
+        public void Push(float sentAt, Vector2 position, Vector2 direction, PlayerActivity activity, ItemStack held)
         {
             float offset = Time.unscaledTime - sentAt;
             clockOffset = hasClockOffset ? Mathf.Lerp(clockOffset, offset, ClockOffsetSmoothing) : offset;
@@ -74,6 +74,7 @@ namespace BurgerCoop.Kitchen
 
             MoveDirection = direction;
             avatar.SetActivity(activity);   // 애니메이션은 PlayerAvatar.ActivityChanged에 연결한다
+            avatar.SetHeld(held);           // 머리 위 아이콘은 HeldItemIcon이 그린다
         }
 
         private void Update()

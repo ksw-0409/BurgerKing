@@ -68,8 +68,8 @@ namespace BurgerCoop.Core
             Instance = this;
 
             State = new KitchenState(settings.startCleanPlates, settings.ToPricing(),
-                                     settings.maxPrepServings, settings.startPrepServings, settings.maxActiveOrders);
-            Rules = new KitchenRules(State);
+                                     settings.passSlotCount, settings.maxActiveOrders);
+            Rules = new KitchenRules(State, settings.minPattyStars);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
             orderTimer = 0f;
 

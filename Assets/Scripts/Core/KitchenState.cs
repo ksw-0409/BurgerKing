@@ -10,7 +10,7 @@ namespace BurgerCoop.Core
         Ok = 0,
         NoOrderWaiting = 1,   // 그 단계를 기다리는 주문이 없다
         NoCleanPlate = 2,     // 쌓을 주문은 있는데 깨끗한 접시가 없다
-        NoPrep = 3,           // 쌓을 주문은 있는데 다진 채소가 없다
+        TrayNotFull = 3,      // 쌓을 주문은 있는데 쌓기대에 번, 야채, 패티가 다 놓이지 않았다
     }
 
     public readonly struct ServeResult
@@ -36,17 +36,25 @@ namespace BurgerCoop.Core
     // 나중에 서버가 이 클래스를 그대로 들고 명령을 검증·실행하게 만들 수 있다.
     public class KitchenState
     {
+        // 쌓기대에 놓을 수 있는 재료. 쌓기 한 번에 하나씩 다 쓴다. 스냅샷의 Tray 배열이 이 순서를 따른다.
+        public static readonly CarryItem[] TrayItems = { CarryItem.CutBun, CarryItem.ChoppedVeggie, CarryItem.CookedPatty };
+
         private readonly List<Order> orders = new List<Order>();
+        private readonly ItemStack[] passSlots;
+        private readonly bool[] tray = new bool[TrayItems.Length];
+        // 미니게임이 끝나고 조리대 위에 떠 있는 결과물. StationId 번호로 찾는다.
+        private readonly ItemStack[] outputs = new ItemStack[OutputSlotCount];
+
+        private const int OutputSlotCount = (int)StationId.Serve + 1;
         private readonly int maxActiveOrders;
         private readonly PricingRules pricing;
         private int nextOrderId = 1;
 
         public int Money { get; private set; }
-        public int CleanPlates { get; private set; }
-        public int DirtyPlates { get; private set; }
-        public int PrepServings { get; private set; }
-        public int MaxPrepServings { get; }
-        public int PrepMissing => MaxPrepServings - PrepServings;
+        public int CleanPlates { get; private set; }   // 쌓기대에 놓인 깨끗한 접시
+        public int DirtyPlates { get; private set; }   // 반환구에 쌓인 더러운 접시
+        public int CleanPlatesOnPass { get; private set; }   // 중앙 깨끗한 접시 전달대에 놓인 접시
+        public int DirtyPlatesOnPass { get; private set; }   // 중앙 더러운 접시 전달대에 놓인 접시
         public int ServedCount { get; private set; }
         public IReadOnlyList<Order> Orders => orders;
         public int MaxActiveOrders => maxActiveOrders;
@@ -55,13 +63,14 @@ namespace BurgerCoop.Core
         public event Action Changed;
         public event Action<ServeResult> Served;
 
-        public KitchenState(int startCleanPlates, PricingRules pricing,
-                            int maxPrepServings = 4, int startPrepServings = 4, int maxActiveOrders = 4)
+        public int PassSlotCount => passSlots.Length;
+        public bool TrayFull => Array.TrueForAll(tray, has => has);
+
+        public KitchenState(int startCleanPlates, PricingRules pricing, int passSlotCount = 2, int maxActiveOrders = 4)
         {
             this.maxActiveOrders = Math.Max(maxActiveOrders, 1);
             CleanPlates = Math.Max(startCleanPlates, 0);
-            MaxPrepServings = Math.Max(maxPrepServings, 1);
-            PrepServings = Math.Max(0, Math.Min(startPrepServings, MaxPrepServings));
+            passSlots = new ItemStack[Math.Max(passSlotCount, 1)];
             this.pricing = pricing ?? PricingRules.Default;
         }
 
@@ -85,7 +94,7 @@ namespace BurgerCoop.Core
             return false;
         }
 
-        // 2~4) 그 단계를 기다리는 가장 오래된 주문을 선점한다. 쌓기는 깨끗한 접시 1장과 다진 채소 1인분을 같이 확보한다.
+        // 2~4) 그 단계를 기다리는 가장 오래된 주문을 선점한다. 쌓기는 깨끗한 접시 1장과 쌓기대 재료를 같이 가져간다.
         // 선점하면 다른 사람이 같은 주문의 같은 단계를 또 하지 못한다.
         public ClaimResult TryClaim(OrderStep step, out Order order)
         {
@@ -97,11 +106,11 @@ namespace BurgerCoop.Core
                 if (step == OrderStep.Stack)
                 {
                     if (CleanPlates <= 0) return ClaimResult.NoCleanPlate;
-                    if (PrepServings <= 0) return ClaimResult.NoPrep;
+                    if (!TrayFull) return ClaimResult.TrayNotFull;
                     CleanPlates--;
                     o.PlateReserved = true;
-                    PrepServings--;
-                    o.PrepReserved = true;
+                    SetTray(false);
+                    o.TrayReserved = true;
                 }
 
                 o.Claim(step);
@@ -122,7 +131,7 @@ namespace BurgerCoop.Core
             return true;
         }
 
-        // 선점을 취소한다 (쌓기였다면 확보했던 접시와 다진 채소를 돌려준다).
+        // 선점을 취소한다 (쌓기였다면 확보했던 접시와 쌓기대 재료를 돌려준다).
         public bool ReleaseClaim(Order order, OrderStep step)
         {
             if (order == null || !orders.Contains(order) || !order.IsClaimed(step)) return false;
@@ -133,10 +142,10 @@ namespace BurgerCoop.Core
                 order.PlateReserved = false;
                 CleanPlates++;
             }
-            if (step == OrderStep.Stack && order.PrepReserved)
+            if (step == OrderStep.Stack && order.TrayReserved)
             {
-                order.PrepReserved = false;
-                PrepServings = Math.Min(PrepServings + 1, MaxPrepServings);
+                order.TrayReserved = false;
+                SetTray(true);
             }
             Changed?.Invoke();
             return true;
@@ -172,27 +181,156 @@ namespace BurgerCoop.Core
             return false;
         }
 
-        // 5) 설거지: 완전히 닦은 접시 수만큼 깨끗한 접시로 되돌린다. 더러운 접시 수를 넘을 수 없다. 실제 복구된 수를 돌려준다.
-        public int RecoverPlates(int cleaned)
+        // 반환구의 더러운 접시를 전부 집는다.
+        public bool TryTakeDirtyPlates(out int count)
         {
-            int n = Math.Max(0, Math.Min(cleaned, DirtyPlates));
-            if (n == 0) return 0;
+            count = DirtyPlates;
+            if (count <= 0) return false;
 
-            DirtyPlates -= n;
-            CleanPlates += n;
+            DirtyPlates = 0;
             Changed?.Invoke();
-            return n;
+            return true;
         }
 
-        // 재료 손질: 다진 인분 수만큼 채운다. 최대치를 넘을 수 없다. 실제로 채운 수를 돌려준다.
-        public int AddPrep(int servings)
+        // 들고 있던 더러운 접시를 반환구에 되돌린다.
+        public void ReturnDirtyPlates(int count)
         {
-            int n = Math.Max(0, Math.Min(servings, PrepMissing));
-            if (n == 0) return 0;
-
-            PrepServings += n;
+            if (count <= 0) return;
+            DirtyPlates += count;
             Changed?.Invoke();
-            return n;
+        }
+
+        // 깨끗한 접시를 쌓기대에 놓는다. 쌓기 한 번에 1장씩 쓴다.
+        public void AddCleanPlates(int count)
+        {
+            if (count <= 0) return;
+            CleanPlates += count;
+            Changed?.Invoke();
+        }
+
+        // 중앙 접시 전달대에 놓인 접시 수. 깨끗한 접시와 더러운 접시는 칸이 따로 있다.
+        public int PlatesOnPass(CarryItem plate) =>
+            plate == CarryItem.CleanPlate ? CleanPlatesOnPass : plate == CarryItem.DirtyPlate ? DirtyPlatesOnPass : 0;
+
+        // 접시 전달대에 들고 온 접시를 전부 놓는다. 같은 종류끼리 쌓인다.
+        public bool TryPlaceOnPlatePass(CarryItem plate, int count)
+        {
+            if (count <= 0) return false;
+            if (plate == CarryItem.CleanPlate) CleanPlatesOnPass += count;
+            else if (plate == CarryItem.DirtyPlate) DirtyPlatesOnPass += count;
+            else return false;
+
+            Changed?.Invoke();
+            return true;
+        }
+
+        // 접시 전달대의 접시를 전부 집는다.
+        public bool TryTakeFromPlatePass(CarryItem plate, out int count)
+        {
+            count = PlatesOnPass(plate);
+            if (count <= 0) return false;
+
+            if (plate == CarryItem.CleanPlate) CleanPlatesOnPass = 0;
+            else DirtyPlatesOnPass = 0;
+            Changed?.Invoke();
+            return true;
+        }
+
+        // 중앙 전달대 한 칸에 놓인 물건. 범위 밖이면 빈 칸
+        public ItemStack PassStack(int slot) => IsPassSlot(slot) ? passSlots[slot] : ItemStack.Empty;
+        public CarryItem PassItem(int slot) => PassStack(slot).Item;
+
+        // 전달대에 물건을 놓는다. 빈 칸이면 그대로 놓고, 같은 접시가 놓여 있으면 합친다. 그 밖에는 칸마다 1개다.
+        public bool TryPlaceOnPass(int slot, CarryItem item, int count = 1)
+        {
+            if (!IsPassSlot(slot) || item == CarryItem.None || count <= 0) return false;
+
+            var current = passSlots[slot];
+            if (current.IsEmpty) passSlots[slot] = new ItemStack(item, count);
+            else if (current.Item == item && CarryItemNames.IsStackable(item)) passSlots[slot] = new ItemStack(item, current.Count + count);
+            else return false;
+
+            Changed?.Invoke();
+            return true;
+        }
+
+        // 전달대 칸의 물건을 전부 집는다.
+        public bool TryTakeFromPass(int slot, out ItemStack taken)
+        {
+            taken = PassStack(slot);
+            if (taken.IsEmpty) return false;
+
+            passSlots[slot] = ItemStack.Empty;
+            Changed?.Invoke();
+            return true;
+        }
+
+        // 조리대 위 결과물. 없으면 빈 칸
+        public ItemStack OutputStack(StationId station) => IsOutputSlot(station) ? outputs[(int)station] : ItemStack.Empty;
+        public CarryItem OutputOf(StationId station) => OutputStack(station).Item;
+
+        // 미니게임 결과물을 조리대 위에 올린다. 같은 접시가 이미 있으면 더한다.
+        // 규칙이 결과물이 남은 조리대를 못 쓰게 하므로 다른 물건과 겹칠 일은 없다.
+        public void SetOutput(StationId station, CarryItem item, int count = 1)
+        {
+            if (!IsOutputSlot(station) || item == CarryItem.None || count <= 0) return;
+
+            var current = outputs[(int)station];
+            int total = current.Item == item ? current.Count + count : count;
+            outputs[(int)station] = new ItemStack(item, total);
+            Changed?.Invoke();
+        }
+
+        // 집어 갔던 결과물을 조리대 위에 되돌린다. 칸이 비었거나 같은 접시가 있을 때만 받는다.
+        public bool TryReturnOutput(StationId station, ItemStack stack)
+        {
+            if (!IsOutputSlot(station) || stack.IsEmpty) return false;
+
+            var current = outputs[(int)station];
+            if (!current.IsEmpty && !(current.Item == stack.Item && CarryItemNames.IsStackable(stack.Item))) return false;
+
+            outputs[(int)station] = new ItemStack(stack.Item, current.Count + stack.Count);
+            Changed?.Invoke();
+            return true;
+        }
+
+        // 조리대 위 결과물을 전부 집는다.
+        public bool TryTakeOutput(StationId station, out ItemStack taken)
+        {
+            taken = OutputStack(station);
+            if (taken.IsEmpty) return false;
+
+            outputs[(int)station] = ItemStack.Empty;
+            Changed?.Invoke();
+            return true;
+        }
+
+        private static bool IsOutputSlot(StationId station) => (int)station < OutputSlotCount;
+
+        public static bool IsTrayItem(CarryItem item) => Array.IndexOf(TrayItems, item) >= 0;
+
+        public bool TrayHas(CarryItem item)
+        {
+            int index = Array.IndexOf(TrayItems, item);
+            return index >= 0 && tray[index];
+        }
+
+        // 쌓기대에 재료를 놓는다. 재료마다 한 자리씩이라 같은 것을 두 번 놓을 수 없다.
+        public bool TryPlaceOnTray(CarryItem item)
+        {
+            int index = Array.IndexOf(TrayItems, item);
+            if (index < 0 || tray[index]) return false;
+
+            tray[index] = true;
+            Changed?.Invoke();
+            return true;
+        }
+
+        private bool IsPassSlot(int slot) => slot >= 0 && slot < passSlots.Length;
+
+        private void SetTray(bool has)
+        {
+            for (int i = 0; i < tray.Length; i++) tray[i] = has;
         }
 
         public Order FindOrder(int orderId)
@@ -214,7 +352,7 @@ namespace BurgerCoop.Core
                     Stars = o.CopyStars(),
                     Claimed = o.CopyClaimed(),
                     PlateReserved = o.PlateReserved,
-                    PrepReserved = o.PrepReserved,
+                    TrayReserved = o.TrayReserved,
                 };
             }
 
@@ -223,8 +361,12 @@ namespace BurgerCoop.Core
                 Money = Money,
                 CleanPlates = CleanPlates,
                 DirtyPlates = DirtyPlates,
-                PrepServings = PrepServings,
+                CleanPlatesOnPass = CleanPlatesOnPass,
+                DirtyPlatesOnPass = DirtyPlatesOnPass,
                 ServedCount = ServedCount,
+                PassSlots = (ItemStack[])passSlots.Clone(),
+                Tray = (bool[])tray.Clone(),
+                Outputs = (ItemStack[])outputs.Clone(),
                 Orders = orderSnapshots,
             };
         }
@@ -235,14 +377,22 @@ namespace BurgerCoop.Core
             Money = snapshot.Money;
             CleanPlates = snapshot.CleanPlates;
             DirtyPlates = snapshot.DirtyPlates;
-            PrepServings = snapshot.PrepServings;
+            CleanPlatesOnPass = snapshot.CleanPlatesOnPass;
+            DirtyPlatesOnPass = snapshot.DirtyPlatesOnPass;
             ServedCount = snapshot.ServedCount;
+            // 칸 수는 접속 때 설정 해시로 같음을 확인했다. 그래도 어긋나면 겹치는 칸만 받는다.
+            for (int i = 0; i < passSlots.Length; i++)
+                passSlots[i] = i < snapshot.PassSlots.Length ? snapshot.PassSlots[i] : ItemStack.Empty;
+            for (int i = 0; i < tray.Length; i++)
+                tray[i] = i < snapshot.Tray.Length && snapshot.Tray[i];
+            for (int i = 0; i < outputs.Length; i++)
+                outputs[i] = i < snapshot.Outputs.Length ? snapshot.Outputs[i] : ItemStack.Empty;
 
             var next = new List<Order>(snapshot.Orders.Length);
             foreach (var s in snapshot.Orders)
             {
                 Order order = FindOrder(s.Id) ?? new Order(s.Id, resolveRecipe(s.MenuIndex));
-                order.Restore(s.Stars, s.Claimed, s.PlateReserved, s.PrepReserved);
+                order.Restore(s.Stars, s.Claimed, s.PlateReserved, s.TrayReserved);
                 next.Add(order);
             }
             orders.Clear();

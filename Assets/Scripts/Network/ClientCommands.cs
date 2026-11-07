@@ -12,8 +12,10 @@ namespace BurgerCoop.Network
         private int nextRequestId = 1;
         private int pendingRequestId;
         private Action<InteractOutcome> pendingCallback;
+        private Action<ItemOutcome> pendingItemCallback;
 
-        public bool HasPendingRequest => pendingCallback != null;
+        // 상호작용과 물건 요청은 한 번에 하나만 보낸다. 응답이 오기 전 손의 물건이 바뀌지 않게 하기 위해서다.
+        public bool HasPendingRequest => pendingCallback != null || pendingItemCallback != null;
 
         public ClientCommands(NetPeer peer)
         {
@@ -25,6 +27,19 @@ namespace BurgerCoop.Network
             pendingRequestId = nextRequestId++;
             pendingCallback = onResponse;
             peer.SendReliable(NetMessages.InteractRequest(pendingRequestId, station));
+        }
+
+        public void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
+            SendItemRequest(ItemRequestMode.UseSpot, spot, held, trail, onResponse);
+
+        public void ReturnItem(ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
+            SendItemRequest(ItemRequestMode.PutBack, ItemSpot.Storage, held, trail, onResponse);
+
+        private void SendItemRequest(ItemRequestMode mode, ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse)
+        {
+            pendingRequestId = nextRequestId++;
+            pendingItemCallback = onResponse;
+            peer.SendReliable(NetMessages.ItemRequest(pendingRequestId, mode, spot, held, trail));
         }
 
         public void SubmitResult(int sessionId, MiniGameResult result) =>
@@ -39,6 +54,15 @@ namespace BurgerCoop.Network
 
             var callback = pendingCallback;
             pendingCallback = null;
+            callback(outcome);
+        }
+
+        public void OnItemResponse(int requestId, ItemOutcome outcome)
+        {
+            if (requestId != pendingRequestId || pendingItemCallback == null) return;
+
+            var callback = pendingItemCallback;
+            pendingItemCallback = null;
             callback(outcome);
         }
     }

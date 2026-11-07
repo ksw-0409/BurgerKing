@@ -11,6 +11,10 @@ namespace BurgerCoop.Kitchen
         bool HasPendingRequest { get; }
 
         void Interact(StationId station, Action<InteractOutcome> onResponse);
+        // 전달대나 쌓기대에 든 물건을 놓거나(held가 있을 때) 집는다(빈손일 때). trail은 든 물건이 거쳐 온 자리다.
+        void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse);
+        // Esc: 든 물건을 거쳐 온 자리 중 가장 최근의, 받을 수 있는 곳으로 되돌린다.
+        void ReturnItem(ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse);
         void SubmitResult(int sessionId, MiniGameResult result);
         void SubmitLeave(int sessionId, int partialValue);
     }
@@ -33,6 +37,12 @@ namespace BurgerCoop.Kitchen
 
         public void Interact(StationId station, Action<InteractOutcome> onResponse) =>
             onResponse(rules.Interact(HostPlayerId, station));
+
+        public void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
+            onResponse(rules.UseSpot(spot, held, trail));
+
+        public void ReturnItem(ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
+            onResponse(rules.ReturnItem(held, trail));
 
         public void SubmitResult(int sessionId, MiniGameResult result) =>
             Show(rules.Complete(HostPlayerId, sessionId, result.stars, result.value));

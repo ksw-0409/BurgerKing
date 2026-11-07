@@ -23,7 +23,7 @@ namespace BurgerCoop.Kitchen
         public RecipeInfo Info { get; }
         public IReadOnlyList<IngredientType> Recipe => Info.Ingredients;
         public bool PlateReserved { get; internal set; }         // 쌓기에 쓸 깨끗한 접시를 확보했는지
-        public bool PrepReserved { get; internal set; }          // 쌓기에 쓸 다진 채소 1인분을 확보했는지
+        public bool TrayReserved { get; internal set; }          // 쌓기대의 번, 야채, 패티를 이 주문의 쌓기에 가져갔는지
 
         public Order(int id, RecipeInfo info)
         {
@@ -67,7 +67,7 @@ namespace BurgerCoop.Kitchen
         internal int[] CopyStars() => (int[])stars.Clone();
         internal bool[] CopyClaimed() => (bool[])claimed.Clone();
 
-        internal void Restore(int[] newStars, bool[] newClaimed, bool plateReserved, bool prepReserved)
+        internal void Restore(int[] newStars, bool[] newClaimed, bool plateReserved, bool trayReserved)
         {
             for (int i = 0; i < StepCount; i++)
             {
@@ -75,7 +75,7 @@ namespace BurgerCoop.Kitchen
                 claimed[i] = newClaimed[i];
             }
             PlateReserved = plateReserved;
-            PrepReserved = prepReserved;
+            TrayReserved = trayReserved;
         }
     }
 }

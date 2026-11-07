@@ -165,6 +165,7 @@ namespace BurgerCoop.Network
                 DirX = velocity.x,
                 DirY = velocity.y,
                 Activity = localPlayer.Activity,
+                Held = localPlayer.HeldStack,
             }), Time.unscaledTimeAsDouble);
         }
 
@@ -195,14 +196,14 @@ namespace BurgerCoop.Network
             SendReliable(NetMessages.Notify(GameManager.ServedText(result)));
         }
 
-        // 위치와 활동만 받는다. 게임 상태를 바꾸는 메시지는 신뢰성 채널로만 온다.
+        // 위치, 활동, 든 물건만 받는다. 게임 상태를 바꾸는 메시지는 신뢰성 채널로만 온다.
         private void OnUnreliableMessage(byte[] payload) => HandleMessage(payload, (type, reader) =>
         {
             if (type != NetMessageType.PlayerState) return;
 
             var state = NetMessages.ReadPlayerState(reader);
             if (remote == null || !state.IsFinite) return;
-            remote.Push(state.SentAt, new Vector2(state.X, state.Y), new Vector2(state.DirX, state.DirY), state.Activity);
+            remote.Push(state.SentAt, new Vector2(state.X, state.Y), new Vector2(state.DirX, state.DirY), state.Activity, state.Held);
         });
 
         private void OnReliableMessage(byte[] payload) => HandleMessage(payload, (type, reader) =>
@@ -246,6 +247,20 @@ namespace BurgerCoop.Network
                     FlushSnapshot();
                     SendReliable(NetMessages.InteractResponse(requestId, outcome));
                     break;
+                case NetMessageType.ItemRequest:
+                    int itemRequestId = reader.ReadInt32();
+                    var mode = (ItemRequestMode)reader.ReadByte();
+                    var spot = (ItemSpot)reader.ReadByte();
+                    ItemStack held = NetMessages.ReadStack(reader);
+                    ItemSpot[] trail = NetMessages.ReadTrail(reader);
+                    ItemOutcome itemOutcome = mode == ItemRequestMode.PutBack
+                        ? Game.Rules.ReturnItem(held, trail)
+                        : Game.Rules.UseSpot(spot, held, trail);
+
+                    // 칸 그림이 손의 물건과 같은 순간에 바뀌도록 상태를 먼저 보낸다.
+                    FlushSnapshot();
+                    SendReliable(NetMessages.ItemResponse(itemRequestId, itemOutcome));
+                    break;
                 case NetMessageType.MiniGameDone:
                     int doneSession = reader.ReadInt32();
                     int stars = reader.ReadInt32();
@@ -283,6 +298,10 @@ namespace BurgerCoop.Network
                 case NetMessageType.InteractResponse:
                     int requestId = reader.ReadInt32();
                     clientCommands?.OnResponse(requestId, NetMessages.ReadInteractOutcome(reader));
+                    break;
+                case NetMessageType.ItemResponse:
+                    int itemResponseId = reader.ReadInt32();
+                    clientCommands?.OnItemResponse(itemResponseId, NetMessages.ReadItemOutcome(reader));
                     break;
                 case NetMessageType.Notify:
                     Game.Notify(reader.ReadString());

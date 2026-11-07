@@ -21,9 +21,13 @@ namespace BurgerCoop.Kitchen
         // 내 화면의 프롬프트용. 상대의 행동이 아직 반영되지 않았을 수 있어 최종 판정은 호스트가 한다.
         public bool CanInteract(PlayerAvatar player, out string reason)
         {
-            reason = KitchenRules.UnavailableReason(Game.State, Id);
+            // 주방 규칙을 먼저 본다. 할 일이 없는데 "재료가 필요하다"고 안내하지 않기 위해서다.
+            reason = KitchenRules.UnavailableReason(Game.State, Id) ?? PlayerReason(player);
             return reason == null;
         }
+
+        // 그 플레이어가 지금 할 수 없는 이유 (예: 필요한 재료를 들고 있지 않음). 없으면 null.
+        protected virtual string PlayerReason(PlayerAvatar player) => null;
 
         public void Interact(PlayerAvatar player)
         {

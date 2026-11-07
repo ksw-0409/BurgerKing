@@ -7,7 +7,7 @@ using UnityEngine.Tilemaps;
 
 namespace BurgerCoop.Kitchen.EditorTools
 {
-    // Art/BackGround의 배치 예상도(example.png)를 Main 씬 Tilemap으로 만든다.
+    // Art/BackGround의 배치 예상도(예시.png)를 Main 씬 Tilemap으로 만든다.
     // 시안이 자주 바뀌는 단계라 다시 실행해도 같은 결과가 나오도록 기존 Grid를 지우고 새로 만든다.
     public static class KitchenTilemapBuilder
     {
@@ -28,16 +28,16 @@ namespace BurgerCoop.Kitchen.EditorTools
         // 화면 위에서 아래 순서. 기획 예시는 9줄이고, 16:9를 채우려고 바닥 2줄을 k=8, 9에 추가했다.
         private static readonly string[] Layout =
         {
-            "WWCCCWSsWWWcWGGWTTW",
+            "WcWCCWSsWWWWWGGWTTW",
             "W........W........A",
-            "t........p........A",
-            "b........i........V",
+            "W........p........A",
+            "t........i........W",
             "u........n........V",
-            "l........d........W",
+            "l........d........V",
             "e........W........W",
-            "x........W........W",
+            "W........W........r",
             "W........W........W",
-            "W.................W",
+            "x.................W",
             "WWWWWWWWWWWWWWWWWWW",
         };
 
@@ -56,6 +56,7 @@ namespace BurgerCoop.Kitchen.EditorTools
             { 'i', "tile_passing_ingredient" },
             { 'n', "tile_plates_new" },
             { 'd', "tile_plates_used" },
+            { 'r', "tile_plates_return" },   // 접시 반환구 (PlateReturn)
             { 't', "tile_tomato" },
             { 'b', "tile_beef" },
             { 'u', "tile_bun" },
@@ -67,17 +68,26 @@ namespace BurgerCoop.Kitchen.EditorTools
         // 여러 칸짜리 조리대는 가운데에 둔다. 상호작용 거리를 스테이션 위치에서 재기 때문이다.
         private static readonly Dictionary<string, Vector2> StationPositions = new Dictionary<string, Vector2>
         {
-            { "Station_Prep", new Vector2(-6f, 4.875f) },
+            { "Station_Prep", new Vector2(-5.5f, 4.875f) },
             { "Station_Dish", new Vector2(-2.5f, 4.875f) },
-            { "Station_Bun", new Vector2(2f, 4.875f) },
+            { "Station_Bun", new Vector2(-8f, 4.875f) },
             { "Station_Patty", new Vector2(4.5f, 4.875f) },
             { "Station_Stack", new Vector2(7.5f, 4.875f) },
-            { "Station_Serve", new Vector2(9f, 1.375f) },
-            { "Station_Order", new Vector2(-8.5f, 4.875f) },
+            { "Station_Serve", new Vector2(9f, 0.375f) },
+            // 왼쪽 벽 창고 칸 중심 (위에서부터 3~6번 줄). 타일 그림과 상관없이 아이콘으로 무엇을 꺼내는지 보여준다
+            { "Storage_Meat", new Vector2(-9f, 1.875f) },
+            { "Storage_Bun", new Vector2(-9f, 0.875f) },
+            { "Storage_Veggie_1", new Vector2(-9f, -0.125f) },
+            { "Storage_Veggie_2", new Vector2(-9f, -1.125f) },
+            // 가운데 기둥 전달대 두 칸(p, i 칸 중심)과 쌓기대(쌓기 조리대 가운데)
+            { "Pass_0", new Vector2(0f, 2.875f) },
+            { "Pass_1", new Vector2(0f, 1.875f) },
+            { "StackTray", new Vector2(7.5f, 4.875f) },
+            { "PlateReturn", new Vector2(9f, -2.125f) },
+            // 재료 전달대 아래 접시 전달대 (n: 깨끗한 접시, d: 더러운 접시)
+            { "PlatePass_Clean", new Vector2(0f, 0.875f) },
+            { "PlatePass_Dirty", new Vector2(0f, -0.125f) },
         };
-
-        // 대응 타일이 없어 라벨이 없으면 위치를 알 수 없는 임시 스테이션
-        private const string StationWithoutTile = "Station_Order";
 
         // 원래 위치(0, 0)는 가운데 기둥 안이다.
         private static readonly Vector3 PlayerStart = new Vector3(-4f, 0f, 0f);
@@ -232,9 +242,16 @@ namespace BurgerCoop.Kitchen.EditorTools
                 station.transform.position = pair.Value;
 
                 // 충돌과 그림은 이제 타일이 맡는다.
-                station.transform.Find("Body").gameObject.SetActive(false);
-                station.transform.Find("Label").gameObject.SetActive(pair.Key == StationWithoutTile);
+                // 창고에는 Body, Label이 없다
+                HideChild(station.transform, "Body");
+                HideChild(station.transform, "Label");
             }
+        }
+
+        private static void HideChild(Transform parent, string childName)
+        {
+            Transform child = parent.Find(childName);
+            if (child != null) child.gameObject.SetActive(false);
         }
 
         private static void MovePlayer()

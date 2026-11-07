@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using BurgerCoop.Core;
 using BurgerCoop.Kitchen;
@@ -7,7 +8,7 @@ namespace BurgerCoop.Network
 {
     public enum NetMessageType : byte
     {
-        PlayerState = 0,        // 비신뢰성: 위치, 방향, 활동
+        PlayerState = 0,        // 비신뢰성: 위치, 방향, 활동, 든 물건
         InteractRequest = 1,    // 신뢰성: 클라이언트 -> 호스트
         MiniGameDone = 2,       // 신뢰성: 클라이언트 -> 호스트
         MiniGameLeave = 3,      // 신뢰성: 클라이언트 -> 호스트
@@ -16,6 +17,14 @@ namespace BurgerCoop.Network
         Notify = 6,             // 신뢰성: 호스트 -> 클라이언트
         MatchStart = 7,         // 신뢰성: 호스트 -> 클라이언트
         ClientReady = 8,        // 신뢰성: 클라이언트 -> 호스트. 게임 씬을 다 불러왔다
+        ItemRequest = 9,        // 신뢰성: 클라이언트 -> 호스트. 전달대/쌓기대에 놓거나 집는다
+        ItemResponse = 10,      // 신뢰성: 호스트 -> 클라이언트
+    }
+
+    public enum ItemRequestMode : byte
+    {
+        UseSpot = 0,
+        PutBack = 1,
     }
 
     public struct PlayerStateMessage
@@ -24,6 +33,7 @@ namespace BurgerCoop.Network
         public float X, Y;
         public float DirX, DirY;
         public PlayerActivity Activity;
+        public ItemStack Held;
 
         // 물리 엔진에 NaN이 들어가면 오브젝트가 망가지므로 적용하기 전에 확인한다.
         public bool IsFinite =>
@@ -55,6 +65,7 @@ namespace BurgerCoop.Network
             w.Write(m.DirX);
             w.Write(m.DirY);
             w.Write((byte)m.Activity);
+            WriteStack(w, m.Held);
         });
 
         public static PlayerStateMessage ReadPlayerState(BinaryReader r) => new PlayerStateMessage
@@ -65,13 +76,77 @@ namespace BurgerCoop.Network
             DirX = r.ReadSingle(),
             DirY = r.ReadSingle(),
             Activity = (PlayerActivity)r.ReadByte(),
+            Held = ReadStack(r),
         };
+
+        // 모르는 값은 빈손으로 본다. 없는 물건의 아이콘을 띄우지 않기 위해서다.
+        public static CarryItem ReadCarryItem(BinaryReader r)
+        {
+            var item = (CarryItem)r.ReadByte();
+            return System.Enum.IsDefined(typeof(CarryItem), item) ? item : CarryItem.None;
+        }
 
         public static byte[] InteractRequest(int requestId, StationId station) => Build(NetMessageType.InteractRequest, w =>
         {
             w.Write(requestId);
             w.Write((byte)station);
         });
+
+        // 물건 한 자리: 종류 1바이트 + 개수 1바이트 (접시도 255장을 넘지 않는다)
+        private static void WriteStack(BinaryWriter w, ItemStack stack)
+        {
+            w.Write((byte)stack.Item);
+            w.Write((byte)Math.Max(0, Math.Min(stack.Count, byte.MaxValue)));
+        }
+
+        public static ItemStack ReadStack(BinaryReader r)
+        {
+            CarryItem item = ReadCarryItem(r);
+            return new ItemStack(item, r.ReadByte());
+        }
+
+        // mode: 자리를 쓰는지(UseSpot), Esc로 원래 자리에 되돌리는지(PutBack). 되돌릴 때 spot은 쓰지 않는다.
+        public static byte[] ItemRequest(int requestId, ItemRequestMode mode, ItemSpot spot, ItemStack held, ItemSpot[] trail) =>
+            Build(NetMessageType.ItemRequest, w =>
+            {
+                w.Write(requestId);
+                w.Write((byte)mode);
+                w.Write((byte)spot);
+                WriteStack(w, held);
+                WriteTrail(w, trail);
+            });
+
+        public static byte[] ItemResponse(int requestId, ItemOutcome o) => Build(NetMessageType.ItemResponse, w =>
+        {
+            w.Write(requestId);
+            w.Write(o.Accepted);
+            w.Write(o.Reason ?? "");
+            WriteStack(w, o.Held);
+            WriteTrail(w, o.Trail);
+        });
+
+        public static ItemOutcome ReadItemOutcome(BinaryReader r) => new ItemOutcome
+        {
+            Accepted = r.ReadBoolean(),
+            Reason = NullIfEmpty(r.ReadString()),
+            Held = ReadStack(r),
+            Trail = ReadTrail(r),
+        };
+
+        private static void WriteTrail(BinaryWriter w, ItemSpot[] trail)
+        {
+            int length = trail == null ? 0 : Math.Min(trail.Length, ItemTrail.MaxLength);
+            w.Write((byte)length);
+            // 너무 길면 최근 자리를 남긴다
+            for (int i = trail == null ? 0 : trail.Length - length; length > 0 && i < trail.Length; i++) w.Write((byte)trail[i]);
+        }
+
+        public static ItemSpot[] ReadTrail(BinaryReader r)
+        {
+            var trail = new ItemSpot[r.ReadByte()];
+            for (int i = 0; i < trail.Length; i++) trail[i] = (ItemSpot)r.ReadByte();
+            return trail;
+        }
 
         public static byte[] MiniGameDone(int sessionId, int stars, int value) => Build(NetMessageType.MiniGameDone, w =>
         {
@@ -132,8 +207,16 @@ namespace BurgerCoop.Network
             w.Write(s.Money);
             w.Write(s.CleanPlates);
             w.Write(s.DirtyPlates);
-            w.Write(s.PrepServings);
+            w.Write(s.CleanPlatesOnPass);
+            w.Write(s.DirtyPlatesOnPass);
             w.Write(s.ServedCount);
+
+            w.Write((byte)s.PassSlots.Length);
+            foreach (var stack in s.PassSlots) WriteStack(w, stack);
+            w.Write((byte)s.Tray.Length);
+            foreach (bool has in s.Tray) w.Write(has);
+            w.Write((byte)s.Outputs.Length);
+            foreach (var stack in s.Outputs) WriteStack(w, stack);
 
             w.Write((byte)s.Orders.Length);
             foreach (var o in s.Orders)
@@ -143,7 +226,7 @@ namespace BurgerCoop.Network
                 foreach (int star in o.Stars) w.Write((sbyte)star);
                 foreach (bool claimed in o.Claimed) w.Write(claimed);
                 w.Write(o.PlateReserved);
-                w.Write(o.PrepReserved);
+                w.Write(o.TrayReserved);
             }
         });
 
@@ -155,9 +238,17 @@ namespace BurgerCoop.Network
                 Money = r.ReadInt32(),
                 CleanPlates = r.ReadInt32(),
                 DirtyPlates = r.ReadInt32(),
-                PrepServings = r.ReadInt32(),
+                CleanPlatesOnPass = r.ReadInt32(),
+                DirtyPlatesOnPass = r.ReadInt32(),
                 ServedCount = r.ReadInt32(),
             };
+
+            s.PassSlots = new ItemStack[r.ReadByte()];
+            for (int i = 0; i < s.PassSlots.Length; i++) s.PassSlots[i] = ReadStack(r);
+            s.Tray = new bool[r.ReadByte()];
+            for (int i = 0; i < s.Tray.Length; i++) s.Tray[i] = r.ReadBoolean();
+            s.Outputs = new ItemStack[r.ReadByte()];
+            for (int i = 0; i < s.Outputs.Length; i++) s.Outputs[i] = ReadStack(r);
 
             s.Orders = new OrderSnapshot[r.ReadByte()];
             for (int i = 0; i < s.Orders.Length; i++)
@@ -172,7 +263,7 @@ namespace BurgerCoop.Network
                 for (int step = 0; step < stepCount; step++) o.Stars[step] = r.ReadSByte();
                 for (int step = 0; step < stepCount; step++) o.Claimed[step] = r.ReadBoolean();
                 o.PlateReserved = r.ReadBoolean();
-                o.PrepReserved = r.ReadBoolean();
+                o.TrayReserved = r.ReadBoolean();
                 s.Orders[i] = o;
             }
             return s;

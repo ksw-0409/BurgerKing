@@ -21,6 +21,12 @@ namespace BurgerCoop.Tests
         private const string Tag = "[E2E] ";
         private const double StepTimeout = 30.0;
 
+        // 쌓기대에 재료 3종을 놓는다 (전달대를 거치는 과정은 KitchenRulesTests가 확인한다)
+        private static void FillTray(KitchenState state)
+        {
+            foreach (var item in KitchenState.TrayItems) state.TryPlaceOnTray(item);
+        }
+
         private static GameManager Game => GameManager.Instance;
         private static double Now => EditorApplication.timeSinceStartup;
         private static bool MatchRunning => Game != null && Game.MatchRunning;
@@ -111,7 +117,7 @@ namespace BurgerCoop.Tests
         }
 
         private static string Describe(KitchenState s) =>
-            $"money={s.Money} clean={s.CleanPlates} dirty={s.DirtyPlates} prep={s.PrepServings} served={s.ServedCount} orders={s.Orders.Count}";
+            $"money={s.Money} clean={s.CleanPlates} dirty={s.DirtyPlates} tray={s.TrayFull} served={s.ServedCount} orders={s.Orders.Count}";
 
         private static void Compare(string label, KitchenState a, KitchenState b)
         {
@@ -136,7 +142,7 @@ namespace BurgerCoop.Tests
 
             var peer = NetPeer.Client(new UdpTransport(0) { SimulatedLoss = loss, SimulatedDelayMs = delayMs },
                 ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
-            var replica = new KitchenState(0, PricingRules.Default, 4, 0);
+            var replica = new KitchenState(0, PricingRules.Default);
 
             bool started = false;
             bool hasResponse = false;
@@ -199,12 +205,12 @@ namespace BurgerCoop.Tests
             extra.Dispose();
             wrong.Dispose();
 
-            // 시작 인분이 설정에 따라 0일 수 있으므로 손질을 먼저 한다.
             StationId[] plan = { StationId.Prep, StationId.Bun, StationId.Patty, StationId.Stack, StationId.Serve, StationId.Dish };
             int requestId = 0;
             foreach (var station in plan)
             {
                 activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Moving;
+                if (station == StationId.Stack) FillTray(Game.State);   // 쌓기 전에 번, 야채, 패티를 쌓기대에 놓는다
                 hasResponse = false;
                 peer.SendReliable(NetMessages.InteractRequest(++requestId, station));
                 deadline = Now + StepTimeout;
@@ -230,7 +236,9 @@ namespace BurgerCoop.Tests
                     Game.Commands.Interact(StationId.Dish, o => Debug.Log(Tag + "host at busy sink: " + o.Reason));
                 }
 
-                if (response.SessionId != 0) peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, response.Amount));
+                // 설거지 결과 값은 닦은 접시 수다. 테스트에서는 1장을 닦았다고 보낸다.
+                int value = station == StationId.Dish ? 1 : response.Amount;
+                if (response.SessionId != 0) peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, value));
                 yield return Wait(0.8, pump);
             }
 
@@ -388,7 +396,7 @@ namespace BurgerCoop.Tests
             }
             input.text = "127.0.0.1";
 
-            var state = new KitchenState(4, PricingRules.Default, 4, 2);
+            var state = new KitchenState(4, PricingRules.Default);
             var rules = new KitchenRules(state);
             var transport = new UdpTransport(NetPeer.DefaultPort);
             var peer = NetPeer.Host(transport, ContentHash);
@@ -429,6 +437,7 @@ namespace BurgerCoop.Tests
 
             var avatar = GameObject.Find("Player").GetComponent<PlayerAvatar>();
             yield return Wait(0.5, pump);
+            avatar.SetHeld(CarryItem.Bun);   // 번 자르기는 번을 들고 있어야 한다
             Find(StationId.Bun).Interact(avatar);
             while (!Game.Session.IsPlaying && Now < deadline)
             {
@@ -465,7 +474,7 @@ namespace BurgerCoop.Tests
 
         private static IEnumerator ClientRoutine(float loss, int delayMs)
         {
-            var state = new KitchenState(4, PricingRules.Default, 4, 2);
+            var state = new KitchenState(4, PricingRules.Default);
             var rules = new KitchenRules(state);
             var peer = NetPeer.Host(new UdpTransport(NetPeer.DefaultPort) { SimulatedLoss = loss, SimulatedDelayMs = delayMs }, ContentHash);
             Vector2 remotePosition = Vector2.zero;
@@ -544,6 +553,7 @@ namespace BurgerCoop.Tests
             Debug.Log($"{Tag}orders at start: {Describe(Game.State)}");
 
             // 2) 실제 번 미니게임: 입력 없이 시간 초과로 끝나고 결과가 신뢰성 전송으로 호스트에 가야 한다.
+            avatar.SetHeld(CarryItem.Bun);   // 번 자르기는 번을 들고 있어야 한다
             Find(StationId.Bun).Interact(avatar);
             deadline = Now + StepTimeout;
             while (!Game.Session.IsPlaying && Now < deadline)
@@ -566,6 +576,7 @@ namespace BurgerCoop.Tests
             {
                 InteractOutcome outcome = default;
                 bool got = false;
+                if (station == StationId.Stack) FillTray(state);
                 Game.Commands.Interact(station, o => { outcome = o; got = true; });
                 deadline = Now + StepTimeout;
                 while (!got && Now < deadline)
