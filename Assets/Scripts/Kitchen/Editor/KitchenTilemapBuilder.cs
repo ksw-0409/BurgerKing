@@ -165,6 +165,16 @@ namespace BurgerCoop.Kitchen.EditorTools
                         PlaceCounter(counters, collision, cell, GetOrCreateTile(SpriteByCode[code], Tile.ColliderType.Grid));
                 }
             }
+
+            BakeCollision(collision);
+        }
+
+        // 충돌체를 타일보다 먼저 붙여서, 타일을 다 깐 뒤 합친 모양을 다시 만들어야 한다.
+        // 하지 않으면 빈 모양이 씬에 저장되어 플레이어가 벽을 통과한다.
+        private static void BakeCollision(Tilemap collision)
+        {
+            collision.GetComponent<TilemapCollider2D>().ProcessTilemapChanges();
+            collision.GetComponent<CompositeCollider2D>().GenerateGeometry();
         }
 
         private static void PlaceCounter(Tilemap counters, Tilemap collision, Vector3Int cell, TileBase tile)

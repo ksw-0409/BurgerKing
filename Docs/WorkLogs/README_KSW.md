@@ -746,3 +746,21 @@
 
 ### 확인하지 못한 것
 - 실제 굽기 화면은 사용자가 테스트한다.
+
+## 2026-11-08 주방 벽 통과 수정
+
+### 원인
+- `Main.unity`의 `Tilemap_Collision`에 타일 86칸(설정은 `ColliderType.Grid`)이 있었는데, 저장된 합친 충돌체(`CompositeCollider2D`)는 경로가 0개였다. 그래서 플레이어가 벽과 작업대를 그냥 통과했다.
+- `KitchenTilemapBuilder`가 충돌 컴포넌트를 먼저 붙이고 타일을 나중에 깐 뒤, 합친 모양을 다시 만들지 않고 씬을 저장했다.
+
+### 수정
+- `KitchenTilemapBuilder.BuildTilemaps` 끝에 `BakeCollision`을 추가했다. `TilemapCollider2D.ProcessTilemapChanges()`와 `CompositeCollider2D.GenerateGeometry()`를 부른다.
+- 현재 `Main.unity`에서 충돌 모양을 다시 만들어 저장했다.
+  - 경로는 2개다. 바깥 벽 테두리, 그리고 안쪽 바닥 구멍(가운데 패스 열 포함)이다.
+  - 씬 파일에 `m_CompositePaths`가 기록된 것을 확인했다.
+
+### 확인한 것
+- 컴파일 오류 0. 경로 좌표가 타일 배치와 일치한다.
+
+### 확인하지 못한 것
+- 실제 이동 충돌은 사용자가 플레이로 테스트한다.
