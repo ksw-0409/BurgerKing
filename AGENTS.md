@@ -7,7 +7,7 @@
 - **개발 엔진:** Unity 6 (6000.3.24f1), URP 2D
 - **핵심 컨셉:** 플레이어가 주방을 돌아다니며 각 장소의 미니게임으로 주문을 처리한다. 깨끗한 접시와 다진 채소가 병목 자원이어서, 조리뿐 아니라 설거지와 재료 손질도 챙겨야 한다.
 - **코어 루프:** 주문 자동 생성(최대 4개) → 번 미니게임, 패티 굽기 → 재료 쌓기(접시 1장, 다진 채소 1인분 사용) → 서빙(별 합계로 등급과 가격 결정) → 더러워진 접시 설거지
-- **현재 상태:** 2인 협동이 구현되어 있다. 한 플레이어가 서버를 겸하는 UDP 리슨서버, 호스트 권한 구조이고 혼자 하기도 지원한다. 구조는 `MULTIPLAYER_PLAN.md`에 정리되어 있다.
+- **현재 상태:** 2인 협동이 구현되어 있다. 한 플레이어가 서버를 겸하는 리슨서버(신뢰성 메시지는 TCP, 위치 동기화는 UDP), 호스트 권한 구조이고 혼자 하기도 지원한다. 구조는 `MULTIPLAYER_PLAN.md`에 정리되어 있다.
 
 ## 프로젝트 구조
 
@@ -17,8 +17,8 @@
   - `Kitchen/`: 플레이어, 장소(`Station`), 주문, HUD
   - `MiniGames/`: 미니게임별 Logic, View, MiniGame 스크립트
   - `Menu/`: 메인 화면, 환경설정
-  - `Network/`: UDP 전송, 신뢰성 채널, 접속, 메시지, 연결 창, 씬 전환
-- **테스트:** `Assets/Tests/Editor/` (단위 테스트와 `Tools/Network Test` 메뉴의 실제 UDP 테스트)
+  - `Network/`: UDP 전송, TCP 전송, 접속, 메시지, 연결 창, 씬 전환
+- **테스트:** `Assets/Tests/Editor/` (단위 테스트와 `Tools/Network Test` 메뉴의 실제 TCP/UDP 테스트)
 - **데이터:** `Assets/Data/` (설정, 레시피 ScriptableObject)
 - **프리팹:** `Assets/Prefab/Kitchen/`, `Assets/Prefab/MiniGames/`
 - **주방 맵:** `Assets/Art/BackGround/`의 타일을 `Tools/Kitchen/Build Tilemap` 메뉴로 배치한다. 배치 데이터는 `KitchenTilemapBuilder.cs`에 있다. 한 칸은 32px, 화면에서는 3배인 96px이고 기준 해상도는 1920x1080이다.

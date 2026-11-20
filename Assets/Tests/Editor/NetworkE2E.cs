@@ -14,7 +14,7 @@ using UnityEngine.UI;
 
 namespace BurgerCoop.Tests
 {
-    // 플레이 모드에서 메인 메뉴부터 시작해 가짜 상대를 실제 UDP로 붙이고 전체 흐름을 확인한다.
+    // 플레이 모드에서 메인 메뉴부터 시작해 가짜 상대를 실제 TCP/UDP로 붙이고 전체 흐름을 확인한다.
     // 결과는 콘솔에 [E2E]로 남는다. 메뉴: Tools/Network Test
     public static class NetworkE2E
     {
@@ -287,11 +287,14 @@ namespace BurgerCoop.Tests
             yield return Wait(1.0, () => peer.Update(Now));
             Debug.Log($"{Tag}walked into remote: local x={body.position.x:F2} (expected about 3.20)");
 
-            transport.Dispose();   // Bye 없이 소켓만 닫는다
+            // 말없이 사라짐: Bye 없이 UDP를 닫고 더 이상 갱신하지 않는다. TCP 하트비트가 끊겨 5초 뒤 끊김이 되어야 한다.
+            // (TCP 소켓까지 닫으면 운영체제가 바로 알려 주므로 시간 초과 경로를 확인할 수 없다.)
+            transport.Dispose();
             double lost = Now;
             while (Now - lost < 8.0 && !(Lobby() != null && Lobby().activeSelf)) yield return null;
             yield return null;
             Debug.Log($"{Tag}lobby back after {Now - lost:F1}s status={LobbyStatus()} match={MatchRunning}");
+            peer.Dispose();
 
             // 혼자 하기: 소켓 없이 호스트 명령으로 바로 시작해야 한다.
             PressMenu("SinglePlayerButton");
@@ -447,7 +450,8 @@ namespace BurgerCoop.Tests
             yield return Wait(0.3, pump);
             Debug.Log($"{Tag}mini-game open={Game.Session.IsPlaying} locked={avatar.MovementLocked}");
 
-            transport.Dispose();   // Bye 없이 소켓만 닫는다
+            // 말없이 사라짐: Bye 없이 UDP를 닫고 더 이상 갱신하지 않는다. TCP 하트비트가 끊겨 5초 뒤 끊김이 되어야 한다.
+            transport.Dispose();
             double lost = Now;
             bool warned = false;
             Action<string> watch = text => warned |= text.Contains("UNSTABLE");
@@ -456,6 +460,7 @@ namespace BurgerCoop.Tests
             while (Now - lost < 8.0 && Lobby() == null) yield return null;
             yield return null;
             Debug.Log($"{Tag}lobby back after {Now - lost:F1}s status={LobbyStatus()} warnedUnstable={warned} match={MatchRunning}");
+            peer.Dispose();   // 가짜 호스트의 TCP 포트를 돌려준다. 다음 테스트가 같은 포트로 호스트를 열 수 있게 한다
 
             // 다시 시작해도 이전 판의 흔적 없이 동작해야 한다.
             PressMenu("SinglePlayerButton");

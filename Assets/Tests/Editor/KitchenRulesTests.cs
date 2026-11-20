@@ -420,7 +420,7 @@ namespace BurgerCoop.Tests
             Assert.AreEqual(5, added.Id);
         }
 
-        // 설정 상한(주문 64)을 모두 채워도 스냅샷이 패킷 하나에 들어가야 한다. 조각내기가 없기 때문이다.
+        // 설정 상한(주문 64)을 모두 채워도 스냅샷이 TCP 프레임 하나의 상한 안에 들어가야 한다.
         [Test]
         public void LargestSnapshotFitsInOnePacket()
         {
@@ -429,7 +429,7 @@ namespace BurgerCoop.Tests
             for (int i = 0; i < limit; i++) Assert.IsTrue(state.TryAddOrder(Recipe(i), out _));
 
             byte[] packet = NetMessages.StateSnapshot(state.CreateSnapshot());
-            Assert.LessOrEqual(packet.Length, ReliableChannel.MaxPayload);
+            Assert.LessOrEqual(packet.Length, NetPeer.MaxReliablePayload);
         }
 
         [Test]

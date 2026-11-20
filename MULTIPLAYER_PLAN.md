@@ -1,20 +1,21 @@
 # 2인 협동 네트워크 구조
 
-> 2026-11-04 구현 기준. 처음 구상(2026-10-25)의 NGO/Relay 추천은 순수 UDP 리슨서버로 대체했다. 작업 내역은 [Docs/WorkLogs/README_KSW.md](Docs/WorkLogs/README_KSW.md) 참고.
+> 2026-11-04 구현 기준, 2026-11-20 전송 계층 변경(신뢰성은 TCP, 위치는 UDP). 처음 구상(2026-10-25)의 NGO/Relay 추천은 직접 만든 리슨서버로 대체했다. 작업 내역은 [Docs/WorkLogs/README_KSW.md](Docs/WorkLogs/README_KSW.md) 참고.
 
 ## 요약
 
-- 한 플레이어의 컴퓨터가 서버를 겸한다(리슨서버). 전송은 `UdpClient`에 신뢰성 계층을 직접 구현했다.
+- 한 플레이어의 컴퓨터가 서버를 겸한다(리슨서버). 꼭 도착해야 하는 것(접속 절차, 요청, 응답, 스냅샷, 알림, 하트비트)은 TCP로, 최신 값만 의미 있는 위치 동기화는 UDP로 보낸다.
 - **호스트 권한 + 미니게임은 각자 판정.** 미니게임은 내 컴퓨터에서 판정하고 결과만 보내며, 호스트가 주방 상태의 원본을 갖는다.
 - 결정론적 락스텝이 아니다. 락스텝은 입력을 교환해 양쪽이 같은 계산을 하는 방식이고, 여기서는 결과와 상태를 보내므로 결정론이 필요 없다.
-- 접속은 IP 직접 입력(포트 7777). 끊기면 판이 끝나고 시작 화면으로 돌아간다. 재접속과 호스트 이주는 없다.
+- 접속은 IP 직접 입력(TCP와 UDP 모두 포트 7777). 끊기면 판이 끝나고 시작 화면으로 돌아간다. 재접속과 호스트 이주는 없다.
 
 ```
 [호스트]  KitchenState 원본 + KitchenRules ─ 판정 ┐
-   ^ HostCommands (자기 요청은 소켓 없이 직접 실행)  │ 신뢰성: 스냅샷, 응답, 알림
-   │ 신뢰성: 상호작용 요청, 미니게임 결과            v
+   ^ HostCommands (자기 요청은 소켓 없이 직접 실행)  │ TCP: 스냅샷, 응답, 알림
+   │ TCP: 상호작용 요청, 미니게임 결과                v
 [클라이언트] ClientCommands ───────── KitchenState 복사본 (HUD, 프롬프트용)
-양방향 비신뢰성 20Hz: 보낸 시각, 위치, 이동 방향, PlayerActivity
+양방향 TCP 1초: Ping/Pong 하트비트
+양방향 UDP 20Hz: 보낸 시각, 위치, 이동 방향, PlayerActivity
 ```
 
 ## 시작 흐름
@@ -40,11 +41,10 @@ SINGLE PLAYER는 연결 없이 바로 `Main`으로 넘어간다. 에디터에서
 
 | 파일 | 역할 |
 |---|---|
-| `Network/UdpTransport` | 소켓, 수신 스레드, 수신 큐, 유실과 지연 시뮬레이션 |
-| `Network/NetPacket` | 패킷 헤더(11바이트), 순번 비교 |
-| `Network/ReliableChannel` | 순서 보장 재전송, 선택 확인, 왕복 시간 측정 |
-| `Network/NetConnection` | 상대 한 명과의 연결. 소켓을 몰라 가짜 전송으로 테스트할 수 있다 |
-| `Network/NetPeer` | 핸드셰이크, 거절, 끊김 감지 |
+| `Network/UdpTransport` | UDP 소켓, 수신 스레드, 수신 큐, 유실과 지연 시뮬레이션 |
+| `Network/TcpStream` | TCP 연결 하나. 길이 접두 프레임, 수신 스레드, 수신 큐, 지연 시뮬레이션 |
+| `Network/NetPacket` | UDP 헤더(8바이트: 프로토콜 ID, 세션 토큰, 순번), 순번 비교 |
+| `Network/NetPeer` | TCP 접속 받기와 핸드셰이크, 거절, 하트비트와 끊김 감지, UDP 짝 맞추기 |
 | `Network/NetMessages` | 메시지 직렬화 |
 | `Network/NetworkSession` | 메뉴에서 만든 연결을 게임 씬까지 유지하고 씬 전환을 맡는다 (`DontDestroyOnLoad`) |
 | `Network/NetworkGame` | 게임 씬에서 연결과 게임을 잇는다. 메시지 처리의 경계이다 |
@@ -55,38 +55,43 @@ SINGLE PLAYER는 연결 없이 바로 `Main`으로 넘어간다. 에디터에서
 
 ## 패킷과 메시지
 
-패킷 헤더: 프로토콜 ID, 종류, 순번, 누적 확인, 선택 확인 32비트. 모든 패킷이 확인을 함께 싣는다.
+TCP 프레임: `[길이 4바이트][종류 1바이트][내용]`. 종류는 Hello, Welcome, Reject, Bye, Ping, Pong, Message. 내용은 최대 64KB이고, 넘는 길이를 받으면 연결을 끊는다.
+
+UDP 헤더: 프로토콜 ID 2, 세션 토큰 4, 순번 2바이트. 토큰은 호스트가 Welcome으로 정해 준다. 호스트는 토큰이 맞는 패킷의 보낸 주소를 상대의 UDP 주소로 삼는다. 공유기 뒤에서 클라이언트 포트가 바뀌어도 따라간다. 그래서 첫 UDP 패킷을 받기 전에는 호스트가 위치를 보내지 않는다.
 
 | 방향 | 메시지 | 채널 |
 |---|---|---|
-| 양방향 | `PlayerState`(보낸 시각, 위치, 방향, 활동) | 비신뢰성 |
-| C->S | `InteractRequest`(reqId, stationId) | 신뢰성 |
-| C->S | `MiniGameDone`(sessionId, stars, value) | 신뢰성 |
-| C->S | `MiniGameLeave`(sessionId, 부분 결과) | 신뢰성 |
-| S->C | `InteractResponse`(reqId, 결과, sessionId, orderId, 수량, 서빙 결과) | 신뢰성 |
-| S->C | `StateSnapshot`(전체 주방 상태) | 신뢰성 |
-| C->S | `ClientReady`(게임 씬 준비 완료) | 신뢰성 |
-| S->C | `Notify`(문구), `MatchStart` | 신뢰성 |
+| 양방향 | `PlayerState`(보낸 시각, 위치, 방향, 활동) | UDP |
+| C->S | `InteractRequest`(reqId, stationId) | TCP |
+| C->S | `MiniGameDone`(sessionId, stars, value) | TCP |
+| C->S | `MiniGameLeave`(sessionId, 부분 결과) | TCP |
+| S->C | `InteractResponse`(reqId, 결과, sessionId, orderId, 수량, 서빙 결과) | TCP |
+| S->C | `StateSnapshot`(전체 주방 상태) | TCP |
+| C->S | `ClientReady`(게임 씬 준비 완료) | TCP |
+| S->C | `Notify`(문구), `MatchStart` | TCP |
 
-제어 패킷: `Hello`(프로토콜 버전, 데이터 해시), `Welcome`, `Reject`, `Bye`, `Ack`(확인 겸 1초 하트비트).
+제어 프레임(TCP): `Hello`(프로토콜 버전, 데이터 해시), `Welcome`(UDP 세션 토큰), `Reject`(이유), `Bye`, `Ping`/`Pong`(1초 하트비트 겸 왕복 시간 측정).
 
 **상태는 이벤트 대신 전체 스냅샷으로 보낸다.** 크기가 작고 변경이 드물어 비용이 낮고, 어긋나도 다음 스냅샷이 바로잡는다. 응답과 알림을 보내기 직전에 스냅샷을 먼저 보내므로, 클라이언트는 응답의 orderId를 항상 찾을 수 있다.
 
-조각내기가 없어 메시지 하나는 1200바이트 이내여야 한다. 이를 위해 진행 중 주문에 상한을 두었고(`KitchenSettings.maxActiveOrders`, 기본 4, 최대 64), 최대 크기를 테스트로 확인한다.
+신뢰성 메시지 하나는 `NetPeer.MaxReliablePayload`(64KB) 이내여야 한다. 진행 중 주문 상한(`KitchenSettings.maxActiveOrders`, 기본 4, 최대 64)을 다 채운 스냅샷도 이 안에 드는지 테스트로 확인한다. UDP 위치 패킷은 수십 바이트라 조각날 일이 없다.
 
 ## 신뢰성과 끊김
 
-- 재전송 대기 시간은 왕복 시간 측정값(RFC 6298 방식)을 따른다. 시작값 200ms, 범위 100ms~1초. 연속 유실 시 두 배씩 늘린다.
-- 재전송한 메시지는 왕복 시간 측정에 쓰지 않는다(Karn).
-- 2초간 수신이 없으면 `CONNECTION UNSTABLE` 안내, 5초면 끊김으로 처리한다.
-- 나갈 때는 `Bye`를 3번 보낸다. 접속 대기 중 취소도 알린다.
+- 순서 보장과 재전송은 TCP에 맡긴다. `NoDelay`로 Nagle을 꺼서 작은 메시지가 모이느라 늦어지지 않게 한다.
+- TCP는 상대가 말없이 사라지면(전원, 케이블) 바로 알려 주지 않는다. 그래서 1초마다 Ping을 보낸다. TCP나 UDP 어느 쪽으로든 받으면 수신 시각을 갱신한다.
+- 2초간 수신이 없으면 `CONNECTION UNSTABLE` 안내, 5초면 끊김으로 처리한다. 상대 소켓이 닫히면(프로그램 종료 등) 바로 끊김이다.
+- 왕복 시간은 Pong으로 재고 지수 평균(새 값 비중 0.125)으로 다듬는다.
+- 나갈 때는 `Bye`를 TCP로 한 번 보낸다. 접속 대기 중 취소도 알린다.
+- 이전의 직접 만든 신뢰성 UDP 계층(`ReliableChannel`, `NetConnection`)은 2026-11-20에 지웠다. git 기록에 남아 있다.
 
 ## 예외 처리 원칙
 
 - 수신 스레드의 예외는 스레드 안에서 모두 막는다. 빠져나가면 프로세스가 죽을 수 있다.
 - 메시지 처리 예외는 `NetworkGame.HandleMessage`에서 막고 기록한다. 빠져나가면 뒤에 받은 메시지 전달까지 멈추기 때문이다.
+- 수신 스레드(UDP, TCP)의 예외도 같은 원칙이다. TCP 길이가 상한을 넘거나 수신 큐가 넘치면 그 연결만 끊는다.
 - 잘린 메시지와 알 수 없는 종류는 버리고 연결은 유지한다. 위치에 NaN이 있으면 적용하지 않는다.
-- 상태를 바꾸는 메시지는 신뢰성 채널로 온 것만 처리한다.
+- 상태를 바꾸는 메시지는 TCP로 온 것만 처리한다. 토큰이 맞지 않는 UDP 패킷은 버린다.
 - 접속 시 프로토콜 버전과 데이터 해시(메뉴, 복사본이 쓰는 한도)를 비교해 다르면 거절한다. 메시지 형식을 바꾸면 `NetPeer.ProtocolVersion`을 올린다.
 
 ## 동시 접근 규칙
@@ -99,13 +104,13 @@ SINGLE PLAYER는 연결 없이 바로 `Main`으로 넘어간다. 에디터에서
 
 - 호스트 이주, 재접속, 인터넷 매칭, 홀펀칭, 암호화, 패킷 위조 방지
 - 결과 위조와 상호작용 거리 검증: 협동이고 판정을 클라이언트에 맡기기로 했으므로 세션 주인 확인과 값 범위 보정까지만 한다.
-- 인터넷 접속에는 포트 포워딩이 필요하다. 처음 실행할 때 Windows 방화벽 허용이 필요하다.
+- 인터넷 접속에는 TCP와 UDP 7777 둘 다 포트 포워딩이 필요하다. 처음 실행할 때 Windows 방화벽 허용이 필요하다(TCP, UDP 모두).
 - 미니게임 진행도는 공유하지 않는다. 상대 화면에는 활동 상태만 글자로 보인다(애니메이션은 `PlayerAvatar.ActivityChanged`에 연결).
 - 설거지통, 도마 점유는 호스트만 알기 때문에, 프롬프트는 사용 가능으로 보이고 눌렀을 때 거절된다.
 - 호스트는 지연이 0이고 클라이언트만 왕복 지연만큼 늦게 반응한다.
 
 ## 테스트
 
-- 단위 테스트: `Assets/Tests/Editor/ReliableChannelTests.cs`, `KitchenRulesTests.cs`
-- 실제 UDP 통합 테스트: 플레이 모드에서 `Tools/Network Test` 메뉴. 결과는 콘솔에 `[E2E]`로 남는다.
+- 단위 테스트: `Assets/Tests/Editor/KitchenRulesTests.cs`
+- 실제 TCP/UDP 통합 테스트: 플레이 모드에서 `Tools/Network Test` 메뉴. 결과는 콘솔에 `[E2E]`로 남는다.
 - 플레이 중에 코드를 수정하지 않는다. 재컴파일되면 정적 상태가 사라져 오류가 쏟아진다.

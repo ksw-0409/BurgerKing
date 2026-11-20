@@ -964,3 +964,60 @@
 ### 확인하지 못한 것
 - 실제 화면과 움직임은 사용자가 확인한다.
 - `productName`이 바뀌어서 PlayerPrefs 저장 위치가 바뀐다. 기존 볼륨, 전체화면 설정은 처음값으로 돌아간다.
+
+## 2026-11-20 신뢰성 메시지를 TCP로, 위치는 UDP 그대로 (사용자 요청)
+
+### 구현
+- 전송 나누기:
+  - TCP: 접속 절차(Hello/Welcome/Reject), Bye, 하트비트(Ping/Pong), 신뢰성 메시지 전부(요청, 응답, 스냅샷, 미니게임 결과, 알림, 시작)
+  - UDP: `PlayerState` 20Hz만. 늦게 온 옛 위치를 버리는 순번 비교는 그대로다.
+  - 호스트는 TCP와 UDP를 같은 7777 포트로 연다.
+- 새 파일 `Network/TcpStream.cs`:
+  - TCP 연결 하나를 맡는다. 프레임은 `[길이 4][종류 1][내용]`이고 내용은 최대 64KB다.
+  - 수신 스레드가 큐에 넣고 메인 스레드가 꺼낸다. `NoDelay`를 켰고 보내기 시간 제한은 1초다.
+  - 지연 시뮬레이션이 있다. 유실 시뮬레이션은 UDP에만 있다.
+- `NetPeer` 다시 작성. 공개 API와 `Host`/`Client` 시그니처는 그대로라서 `NetworkGame`, `ClientCommands`, `NetMessages`, `NetworkLobbyUI`는 바꾸지 않았다.
+  - 호스트: `TcpListener`로 받는다. 첫 프레임 Hello로 버전과 해시를 확인하고, 방이 찼는지 본다. Welcome에 UDP 세션 토큰을 실어 보낸다.
+  - 클라이언트: `ConnectAsync`로 메인 스레드를 막지 않고 접속한다. 5초 안에 Welcome이 없거나 접속이 거부되면 "NO RESPONSE FROM HOST".
+  - UDP 짝 맞추기: 토큰이 맞는 패킷의 보낸 주소를 상대 UDP 주소로 삼는다(매번 갱신).
+  - 하트비트: 1초 Ping/Pong으로 RTT를 재고(지수 평균) 수신 시각을 갱신한다. 5초 수신이 없거나 TCP가 닫히면 "CONNECTION LOST".
+- `NetPacket.cs`: UDP 헤더를 8바이트(ProtocolId, 토큰, 순번)로 줄였다(`UdpHeader`).
+- `ProtocolVersion` 11에서 12로 올렸다. `MaxReliablePayload`(64KB)를 새로 뒀다.
+- `NetworkSession`: UDP와 TCP 중 하나라도 열지 못하면 열었던 UDP를 닫고 "PORT 7777 IS IN USE"를 돌려준다.
+- 삭제: `ReliableChannel.cs`, `NetConnection.cs`, `ReliableChannelTests.cs`(사용자 결정).
+- 테스트:
+  - `KitchenRulesTests`의 스냅샷 크기 검사가 `NetPeer.MaxReliablePayload`를 본다.
+  - `NetworkE2E`의 "말없이 사라짐" 두 곳: UDP를 닫고 갱신을 멈추는 것으로 흉내 낸다. 확인 뒤 `peer.Dispose()`로 TCP 포트를 돌려준다.
+- 문서: `MULTIPLAYER_PLAN.md`(구조 그림, 파일 표, 프레임/헤더, 신뢰성과 끊김, 포트 포워딩 TCP+UDP), `AGENTS.md`.
+
+### 확인한 것
+- Unity 컴파일 오류와 경고 0. 게임 코드와 에디터 테스트 어셈블리 모두 컴파일된다.
+
+### 확인하지 못한 것 (사용자가 테스트)
+- `Tools/Network Test`의 E2E 전체. 특히 다음을 확인해야 한다:
+  - 3번째 접속은 "ROOM IS FULL", 버전이 다른 접속은 "GAME VERSION DOES NOT MATCH"
+  - 말없이 사라진 뒤 약 5초 만에 로비로 돌아오는지, UNSTABLE 안내가 뜨는지
+  - 접속을 취소한 경우 "OTHER PLAYER LEFT"
+  - `rtt=` 로그 값이 나오는지
+- 실제 두 컴퓨터 사이 접속. Windows 방화벽은 TCP 허용 창이 새로 뜰 수 있다.
+
+## 2026-11-20 TCP/UDP 분리 테스트 (사용자 요청)
+
+### 단위 테스트 (EditMode, 24개)
+- 23개 통과, 1개 실패.
+- `LargestSnapshotFitsInOnePacket`(새 64KB 상한)은 통과했다.
+- 실패한 `LastPlateGoesToFirstRequest`는 이번 작업과 관계없다. 커밋 `9787673`에서 `KitchenRules`의 문구를 "NO CLEAN PLATE ON THE STACK"으로 바꿨는데, 테스트는 아직 "NO CLEAN PLATE - WASH DISHES"를 기대한다. 고치지 않았다.
+
+### 통합 테스트 (`Tools/Network Test`, 플레이 모드, 루프백)
+| 테스트 | 결과 |
+|---|---|
+| Host With Fake Client (lossy, UDP 20% 유실, 100ms 지연) | 통과. 주문 처리 전 과정, 호스트와 복사본 상태 MATCH, 3번째 접속 ROOM IS FULL, 다른 버전 GAME VERSION DOES NOT MATCH, Bye 뒤 OTHER PLAYER LEFT |
+| Host Detects Silent Client | 통과. 5.4초 만에 CONNECTION LOST, 몸 충돌 x=3.21(기대 3.20), 혼자 하기 재시작 |
+| Host Survives Bad Messages | 통과. 쓰레기 UDP와 잘못된 메시지 뒤에도 연결 유지, NaN 위치 무시, UDP로 온 요청 무시, rtt=5.4ms, 접속 취소 1.1초 만에 OTHER PLAYER LEFT |
+| Host Vanishes During Mini-Game | 통과. 잘못된 IP 4종 거절, UNSTABLE 안내 뒤 5.3초 만에 CONNECTION LOST, 다시 혼자 하기 정상 |
+| Client With Fake Host (lossy) | 통과. 미니게임 결과 5건이 TCP로 호스트에 도착, 상태 MATCH, 위치 (5,-1) 전달, 호스트가 나가면 OTHER PLAYER LEFT |
+
+- 콘솔 오류 0. 경고 1건은 Bad Messages 테스트가 일부러 보낸 잘린 메시지를 버린 기록이다(정상 동작).
+
+### 확인하지 못한 것
+- 실제 두 컴퓨터, Windows 방화벽, 공유기(NAT) 환경

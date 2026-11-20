@@ -89,12 +89,22 @@ namespace BurgerCoop.Network
         // 실패하면 이유를 돌려준다.
         public string StartHost(uint contentHash)
         {
-            UdpTransport transport;
-            try { transport = new UdpTransport(NetPeer.DefaultPort); }
-            catch (SocketException) { return $"PORT {NetPeer.DefaultPort} IS IN USE"; }
+            // UDP와 TCP를 같은 포트 번호로 연다. 둘 중 하나라도 사용 중이면 실패다.
+            UdpTransport transport = null;
+            NetPeer peer;
+            try
+            {
+                transport = new UdpTransport(NetPeer.DefaultPort);
+                peer = NetPeer.Host(transport, contentHash);
+            }
+            catch (SocketException)
+            {
+                transport?.Dispose();
+                return $"PORT {NetPeer.DefaultPort} IS IN USE";
+            }
 
             Mode = SessionMode.Host;
-            AttachPeer(NetPeer.Host(transport, contentHash));
+            AttachPeer(peer);
             return null;
         }
 
@@ -102,12 +112,21 @@ namespace BurgerCoop.Network
         {
             if (!TryParseIpv4(address, out var ip)) return "INVALID IP ADDRESS";
 
-            UdpTransport transport;
-            try { transport = new UdpTransport(0); }
-            catch (SocketException) { return "CANNOT OPEN NETWORK SOCKET"; }
+            UdpTransport transport = null;
+            NetPeer peer;
+            try
+            {
+                transport = new UdpTransport(0);
+                peer = NetPeer.Client(transport, contentHash, new IPEndPoint(ip, NetPeer.DefaultPort));
+            }
+            catch (SocketException)
+            {
+                transport?.Dispose();
+                return "CANNOT OPEN NETWORK SOCKET";
+            }
 
             Mode = SessionMode.Client;
-            AttachPeer(NetPeer.Client(transport, contentHash, new IPEndPoint(ip, NetPeer.DefaultPort)));
+            AttachPeer(peer);
             return null;
         }
 
