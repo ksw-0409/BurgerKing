@@ -36,6 +36,8 @@ namespace BurgerCoop.Network
         public SessionMode Mode { get; private set; }
         public NetPeer Peer { get; private set; }
         public bool IsLoadingGame => loadingGame;
+        // 판이 끝나 결과창을 보는 중이다. 이때 상대가 나가도 메뉴로 끌려가지 않고 결과창에 남는다.
+        public bool MatchFinished { get; set; }
 
         public event Action Connected;
         public event Action<string> Disconnected;
@@ -124,6 +126,7 @@ namespace BurgerCoop.Network
             Peer?.Dispose();
             Peer = null;
             Mode = SessionMode.None;
+            MatchFinished = false;
             bufferedReliable.Clear();
         }
 
@@ -168,11 +171,12 @@ namespace BurgerCoop.Network
         private void OnPeerDisconnected(string reason)
         {
             bool inGame = loadingGame || SceneManager.GetActiveScene().name != MenuSceneName;
+            bool stayOnResults = MatchFinished;
             Close();
             Disconnected?.Invoke(reason);
 
             // 메뉴에서 접속에 실패한 경우에는 창이 이미 떠 있으므로 문구만 바꾸면 된다.
-            if (!inGame) return;
+            if (!inGame || stayOnResults) return;
             PendingStatus = reason;
             SceneManager.LoadScene(MenuSceneName);
         }

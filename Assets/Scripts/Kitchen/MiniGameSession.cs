@@ -84,6 +84,14 @@ namespace BurgerCoop.Kitchen
             finally { Finish(); }
         }
 
+        // 판이 끝났다. 하던 미니게임을 결과 없이 닫는다 (규칙도 이미 닫혀 있어 무엇을 보내도 반영되지 않는다).
+        public void ForceEnd()
+        {
+            if (!host.IsPlaying) return;
+            try { host.CancelCurrent(); }
+            finally { Finish(); }
+        }
+
         private void Finish()
         {
             if (player != null)

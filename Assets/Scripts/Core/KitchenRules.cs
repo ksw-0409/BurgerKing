@@ -68,6 +68,7 @@ namespace BurgerCoop.Core
         public const string PlatesGoOnPlatePassReason = "PUT PLATES ON THE PLATE PASS";
         private const string NoCleanPlateReason = "NO CLEAN PLATE ON THE STACK";
         private const int MaxPlatesPerWash = 64;   // 클라이언트가 보낸 닦은 접시 수의 상한
+        public const string ClosedReason = "KITCHEN CLOSED";
 
         private class Session
         {
@@ -122,6 +123,7 @@ namespace BurgerCoop.Core
 
         public InteractOutcome Interact(int playerId, StationId station)
         {
+            if (state.IsClosed) return InteractOutcome.Reject(ClosedReason);
             string reason = UnavailableReason(state, station);
             if (reason != null) return InteractOutcome.Reject(reason);
 
@@ -145,6 +147,8 @@ namespace BurgerCoop.Core
         // 미니게임을 끝까지 했다. 세션 주인이 아니면 무시한다. 돌려주는 문구는 그 플레이어에게 보여줄 내용이다.
         public string Complete(int playerId, int sessionId, int stars, int value)
         {
+            // 판이 끝난 뒤 도착한 결과는 반영하지 않는다 (결과창 숫자가 바뀌지 않게)
+            if (state.IsClosed) return null;
             if (!TryCloseSession(playerId, sessionId, out var session)) return null;
 
             switch (session.Station)
@@ -233,6 +237,7 @@ namespace BurgerCoop.Core
         // trail은 손에 든 물건이 거쳐 온 자리다. 놓으면 그 자리가 기억하고, 집으면 손에 이어 준다.
         public ItemOutcome UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail)
         {
+            if (state.IsClosed) return ItemOutcome.Reject(ClosedReason);
             ItemOutcome outcome = ApplySpot(spot, held);
             if (!outcome.Accepted) return outcome;
 

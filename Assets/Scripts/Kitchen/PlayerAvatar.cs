@@ -21,7 +21,9 @@ namespace BurgerCoop.Kitchen
     public class PlayerAvatar : MonoBehaviour
     {
         public PlayerActivity Activity { get; private set; }
-        public bool MovementLocked { get; private set; }
+        // 판이 끝나면 다른 곳(계산서, 미니게임)이 잠금을 풀어도 움직이거나 상호작용하지 못한다.
+        public bool MovementLocked => movementLocked || (GameManager.Instance != null && GameManager.Instance.MatchOver);
+        private bool movementLocked;
         public event Action<PlayerActivity> ActivityChanged;
 
         public void SetActivity(PlayerActivity activity)
@@ -55,7 +57,7 @@ namespace BurgerCoop.Kitchen
             HeldChanged?.Invoke(stack);
         }
 
-        public void SetMovementLocked(bool locked) => MovementLocked = locked;
+        public void SetMovementLocked(bool locked) => movementLocked = locked;
 
         public PlayerSnapshot GetSnapshot() => new PlayerSnapshot(transform.position, Activity);
     }

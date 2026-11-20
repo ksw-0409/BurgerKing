@@ -28,11 +28,17 @@ namespace BurgerCoop.Core
         private float orderTimer;
         private bool matchRunning;
         private bool isAuthority;
+        private float timeLeft;
 
         public KitchenState State { get; private set; }
         public KitchenRules Rules { get; private set; }
         public IKitchenCommands Commands { get; private set; }
         public bool MatchRunning => matchRunning;
+        // 판이 끝나 결과창을 보고 있다. 플레이어는 움직이거나 상호작용할 수 없다.
+        public bool MatchOver => Result != null;
+        public MatchResult Result { get; private set; }
+        // 남은 시간 (초). 클라이언트도 화면 표시용으로 같이 줄지만, 끝내는 판단은 호스트만 한다.
+        public float TimeLeft => timeLeft;
         public KitchenSettings Settings => settings;
         public MiniGameSession Session => session;
         public GameObject BunPrefab => bunPrefab;
@@ -52,6 +58,9 @@ namespace BurgerCoop.Core
         // 서빙했다 (계산서 팝업이 구독)
         public event Action<ServeResult, PlayerAvatar> ServedBy;
         public void NotifyServed(ServeResult result, PlayerAvatar player) => ServedBy?.Invoke(result, player);
+
+        // 제한 시간이 끝나 판이 끝났다 (결과창과 네트워크가 구독)
+        public event Action<MatchResult> MatchEnded;
 
         // Domain Reload를 끈 상태(Enter Play Mode Options)에서도 이전 플레이의 Instance가 남지 않게 한다.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -82,6 +91,7 @@ namespace BurgerCoop.Core
             Commands = commands;
             isAuthority = authority;
             matchRunning = true;
+            timeLeft = settings.matchDurationSeconds;
 
             if (!authority) return;
             orderTimer = 0f;
@@ -106,8 +116,18 @@ namespace BurgerCoop.Core
 
         private void Update()
         {
+            if (!matchRunning) return;
+
+            timeLeft = Mathf.Max(0f, timeLeft - Time.deltaTime);
+
             // 주문 타이머와 랜덤은 원본을 가진 쪽에서만 돈다. 클라이언트는 스냅샷으로 받는다.
-            if (!matchRunning || !isAuthority) return;
+            if (!isAuthority) return;
+
+            if (timeLeft <= 0f)
+            {
+                EndMatch();
+                return;
+            }
 
             // 주문이 가득 차 있는 동안은 세지 않는다. 하나가 빠지면 그때부터 간격만큼 기다려 새 주문이 온다.
             if (!State.HasOrderRoom)
@@ -121,6 +141,33 @@ namespace BurgerCoop.Core
 
             orderTimer = 0f;
             State.TryAddOrder(PickRecipe(), out _);
+        }
+
+        // 호스트(혼자 하기 포함): 영업을 닫고 지금까지 서빙한 버거로 결과를 만든다.
+        private void EndMatch()
+        {
+            State.Close();
+            Finish(new MatchResult(State.Money, State.ServedLog, settings.ToMatchGrades()));
+        }
+
+        // 클라이언트: 호스트가 보낸 결과로 판을 끝낸다. 자기 시계로는 끝내지 않아 두 화면의 결과가 항상 같다.
+        public void ApplyMatchEnd(MatchResult result)
+        {
+            if (isAuthority || result == null) return;
+            State.Close();
+            Finish(result);
+        }
+
+        private void Finish(MatchResult result)
+        {
+            if (MatchOver) return;
+
+            matchRunning = false;
+            timeLeft = 0f;
+            Result = result;
+            session.ForceEnd();
+            SetSideOrder(null);
+            MatchEnded?.Invoke(result);
         }
 
         private RecipeInfo PickRecipe()

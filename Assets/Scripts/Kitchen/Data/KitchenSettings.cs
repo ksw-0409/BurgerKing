@@ -7,6 +7,15 @@ namespace BurgerCoop.Kitchen
     [CreateAssetMenu(menuName = "BurgerCoop/Kitchen/Kitchen Settings", fileName = "KitchenSettings")]
     public class KitchenSettings : ScriptableObject
     {
+        [Header("판")]
+        [Tooltip("한 판의 제한 시간 (초). 끝나면 영업을 마치고 결과창을 띄운다")]
+        [Min(5f)] public float matchDurationSeconds = 180f;
+        [Tooltip("이 골드 이상 벌면 해당 가게 등급 (나머지는 D)")]
+        [Min(0)] public int minGoldForS = 300;
+        [Min(0)] public int minGoldForA = 220;
+        [Min(0)] public int minGoldForB = 150;
+        [Min(0)] public int minGoldForC = 80;
+
         [Header("접시 (병목)")]
         [Min(0)] public int startCleanPlates = 4;
 
@@ -52,6 +61,9 @@ namespace BurgerCoop.Kitchen
         [Tooltip("미니게임이 끝난 뒤 이 시간 동안은 새 상호작용을 받지 않는다")]
         [Min(0f)] public float interactCooldown = 0.25f;
 
+        public MatchGradeRules ToMatchGrades() =>
+            new MatchGradeRules(minGoldForS, minGoldForA, minGoldForB, minGoldForC);
+
         public PricingRules ToPricing() =>
             new PricingRules(basePrice, pricePerStar, minStarsForS, minStarsForA, minStarsForB, minStarsForC);
 
@@ -71,6 +83,7 @@ namespace BurgerCoop.Kitchen
             Add(passSlotCount);
             Add(minPattyStars);
             Add(maxActiveOrders);
+            Add(Mathf.RoundToInt(matchDurationSeconds));   // 양쪽 화면의 남은 시간이 같도록
 
             foreach (var recipe in menu ?? System.Array.Empty<StackRecipe>())
             {
@@ -86,6 +99,9 @@ namespace BurgerCoop.Kitchen
             minStarsForA = Mathf.Min(minStarsForA, minStarsForS);
             minStarsForB = Mathf.Min(minStarsForB, minStarsForA);
             minStarsForC = Mathf.Min(minStarsForC, minStarsForB);
+            minGoldForA = Mathf.Min(minGoldForA, minGoldForS);
+            minGoldForB = Mathf.Min(minGoldForB, minGoldForA);
+            minGoldForC = Mathf.Min(minGoldForC, minGoldForB);
         }
     }
 }

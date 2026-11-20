@@ -12,10 +12,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f5a60b65f5930944ea8413707d46a75a, type: 3}
   m_Name: KitchenSettings
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.KitchenSettings
+  matchDurationSeconds: 180
+  minGoldForS: 300
+  minGoldForA: 220
+  minGoldForB: 150
+  minGoldForC: 80
   startCleanPlates: 4
-  maxPrepServings: 4
-  startPrepServings: 0
+  passSlotCount: 2
+  minPattyStars: 2
   orderInterval: 5
+  maxActiveOrders: 4
   initialOrders: 1
   randomSeed: 0
   menu:

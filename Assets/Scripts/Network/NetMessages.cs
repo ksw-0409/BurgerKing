@@ -19,6 +19,7 @@ namespace BurgerCoop.Network
         ClientReady = 8,        // 신뢰성: 클라이언트 -> 호스트. 게임 씬을 다 불러왔다
         ItemRequest = 9,        // 신뢰성: 클라이언트 -> 호스트. 전달대/쌓기대에 놓거나 집는다
         ItemResponse = 10,      // 신뢰성: 호스트 -> 클라이언트
+        MatchEnd = 11,          // 신뢰성: 호스트 -> 클라이언트. 제한 시간이 끝났다. 번 돈과 서빙한 버거 목록
     }
 
     public enum ItemRequestMode : byte
@@ -270,6 +271,42 @@ namespace BurgerCoop.Network
         }
 
         public static byte[] Notify(string text) => Build(NetMessageType.Notify, w => w.Write(text));
+
+        // 버거 한 개에 6바이트(메뉴 번호, 별, 등급, 가격)라 신뢰성 패킷 하나(1200B)에 이 수까지 넉넉히 들어간다.
+        // 3분에 이만큼 서빙할 일은 없지만, 넘으면 뒤쪽 기록만 빠지고 돈은 그대로 맞다.
+        public const int MaxMatchEndBurgers = 180;
+
+        public static byte[] MatchEnd(MatchResult result) => Build(NetMessageType.MatchEnd, w =>
+        {
+            int count = Math.Min(result.BurgerCount, MaxMatchEndBurgers);
+            w.Write(result.Money);
+            w.Write((short)count);
+            for (int i = 0; i < count; i++)
+            {
+                ServeResult s = result.Served[i];
+                w.Write((short)s.MenuIndex);
+                w.Write((byte)s.TotalStars);
+                w.Write((byte)s.Grade);
+                w.Write((short)s.Payout);
+            }
+        });
+
+        // 레시피 이름은 메뉴 번호로 되찾는다 (양쪽 메뉴가 같은지는 접속 때 확인했다).
+        public static MatchResult ReadMatchEnd(BinaryReader r, Func<int, RecipeInfo> resolveRecipe, MatchGradeRules grades)
+        {
+            int money = r.ReadInt32();
+            int count = r.ReadInt16();
+            var served = new ServeResult[Math.Max(count, 0)];
+            for (int i = 0; i < served.Length; i++)
+            {
+                int menuIndex = r.ReadInt16();
+                int stars = r.ReadByte();
+                var grade = (BurgerGrade)r.ReadByte();
+                int payout = r.ReadInt16();
+                served[i] = new ServeResult(i + 1, stars, grade, payout, resolveRecipe(menuIndex).Name, menuIndex);
+            }
+            return new MatchResult(money, served, grades);
+        }
 
         public static byte[] MatchStart() => Build(NetMessageType.MatchStart);
 

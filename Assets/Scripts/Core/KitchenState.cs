@@ -20,15 +20,17 @@ namespace BurgerCoop.Core
         public readonly BurgerGrade Grade;
         public readonly int Payout;
         public readonly string Name;
+        public readonly int MenuIndex;   // KitchenSettings.menu 번호. 판 결과를 네트워크로 보낼 때 이름 대신 이 번호만 보낸다
 
         public ServeResult(int orderId, int totalStars, BurgerGrade grade, int payout,
-            string name)
+            string name, int menuIndex = RecipeInfo.NoMenuIndex)
         {
             OrderId = orderId;
             TotalStars = totalStars;
             Grade = grade;
             Payout = payout;
             Name = name;
+            MenuIndex = menuIndex;
         }
     }
 
@@ -40,6 +42,7 @@ namespace BurgerCoop.Core
         public static readonly CarryItem[] TrayItems = { CarryItem.CutBun, CarryItem.ChoppedVeggie, CarryItem.CookedPatty };
 
         private readonly List<Order> orders = new List<Order>();
+        private readonly List<ServeResult> servedLog = new List<ServeResult>();   // 이번 판에 서빙한 버거 (결과창용)
         private readonly ItemStack[] passSlots;
         private readonly bool[] tray = new bool[TrayItems.Length];
         // 미니게임이 끝나고 조리대 위에 떠 있는 결과물. StationId 번호로 찾는다.
@@ -56,6 +59,9 @@ namespace BurgerCoop.Core
         public int CleanPlatesOnPass { get; private set; }   // 중앙 깨끗한 접시 전달대에 놓인 접시
         public int DirtyPlatesOnPass { get; private set; }   // 중앙 더러운 접시 전달대에 놓인 접시
         public int ServedCount { get; private set; }
+        public IReadOnlyList<ServeResult> ServedLog => servedLog;
+        // 판이 끝났다. 새 주문과 서빙을 받지 않는다 (규칙도 상호작용을 거절한다).
+        public bool IsClosed { get; private set; }
         public IReadOnlyList<Order> Orders => orders;
         public int MaxActiveOrders => maxActiveOrders;
         public bool HasOrderRoom => orders.Count < maxActiveOrders;
@@ -76,11 +82,19 @@ namespace BurgerCoop.Core
 
         public PricingRules Pricing => pricing;
 
+        // 영업 종료. 이후 늦게 도착한 요청이 결과를 바꾸지 못하게 한다.
+        public void Close()
+        {
+            if (IsClosed) return;
+            IsClosed = true;
+            Changed?.Invoke();
+        }
+
         // 1) 손님 주문: 진행 중 주문이 한도보다 적으면 바로 주문을 만든다. 한도가 차 있으면 받지 않는다.
         public bool TryAddOrder(RecipeInfo recipe, out Order order)
         {
             order = null;
-            if (recipe == null || recipe.Ingredients.Count == 0 || !HasOrderRoom) return false;
+            if (IsClosed || recipe == null || recipe.Ingredients.Count == 0 || !HasOrderRoom) return false;
 
             order = new Order(nextOrderId++, recipe);
             orders.Add(order);
@@ -161,6 +175,7 @@ namespace BurgerCoop.Core
         public bool TryServe(out ServeResult result)
         {
             result = default;
+            if (IsClosed) return false;
             for (int i = 0; i < orders.Count; i++)
             {
                 var o = orders[i];
@@ -168,12 +183,13 @@ namespace BurgerCoop.Core
 
                 int stars = o.TotalStars;
                 int payout = pricing.PriceOf(stars);
-                result = new ServeResult(o.Id, stars, pricing.GradeOf(stars), payout, o.Info.Name);
+                result = new ServeResult(o.Id, stars, pricing.GradeOf(stars), payout, o.Info.Name, o.Info.MenuIndex);
 
                 orders.RemoveAt(i);
                 Money += payout;
                 DirtyPlates++;
                 ServedCount++;
+                servedLog.Add(result);
                 Changed?.Invoke();
                 Served?.Invoke(result);
                 return true;

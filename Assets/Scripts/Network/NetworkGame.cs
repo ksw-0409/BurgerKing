@@ -77,6 +77,7 @@ namespace BurgerCoop.Network
                 Game.State.Changed -= MarkSnapshotDirty;
                 Game.State.Served -= ForwardServed;
             }
+            if (Game != null) Game.MatchEnded -= ForwardMatchEnd;
             if (session != null)
             {
                 session.Disconnected -= OnSessionDisconnected;
@@ -95,6 +96,7 @@ namespace BurgerCoop.Network
 
             Game.State.Changed += MarkSnapshotDirty;
             Game.State.Served += ForwardServed;
+            Game.MatchEnded += ForwardMatchEnd;
             BeginLocalPlay(hostStart);
             Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
             SendSnapshot();
@@ -194,6 +196,15 @@ namespace BurgerCoop.Network
             if (peer == null) return;
             FlushSnapshot();
             SendReliable(NetMessages.Notify(GameManager.ServedText(result)));
+        }
+
+        // 판이 끝났다. 마지막 상태를 먼저 보낸 뒤 결과를 보낸다. 이후에는 상대가 나가도 결과창에 남는다.
+        private void ForwardMatchEnd(MatchResult result)
+        {
+            if (session != null) session.MatchFinished = true;
+            if (peer == null) return;
+            FlushSnapshot();
+            SendReliable(NetMessages.MatchEnd(result));
         }
 
         // 위치, 활동, 든 물건만 받는다. 게임 상태를 바꾸는 메시지는 신뢰성 채널로만 온다.
@@ -305,6 +316,10 @@ namespace BurgerCoop.Network
                     break;
                 case NetMessageType.Notify:
                     Game.Notify(reader.ReadString());
+                    break;
+                case NetMessageType.MatchEnd:
+                    session.MatchFinished = true;
+                    Game.ApplyMatchEnd(NetMessages.ReadMatchEnd(reader, Game.ResolveRecipe, Game.Settings.ToMatchGrades()));
                     break;
             }
         }
