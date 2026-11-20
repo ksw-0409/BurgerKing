@@ -106,6 +106,7 @@ GameObject:
   - component: {fileID: 5131352996245464708}
   - component: {fileID: 9112180466715606322}
   - component: {fileID: 1838086290556033282}
+  - component: {fileID: 1967371870132232814}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -244,8 +245,31 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.HeldItemIcon
   icons: {fileID: 11400000, guid: 67be553b2d9c2fb4f85af56b38534eb9, type: 2}
   fallbackColor: {r: 0.85, g: 0.85, b: 0.85, a: 1}
-  height: 0.75
-  size: 0.4
+  height: 0.85
+  size: 0.6
+  maxStacked: 5
+  stackStep: 0.1
+--- !u!114 &1967371870132232814
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2581883446592221735}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 79a7c5b03ac604044b5818ec3295d2f1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.InteractKeyHint
+  keyE: {fileID: 21300000, guid: 18641c60f6dc3af4c9e6bc6a476ce5f4, type: 3}
+  keySpace: {fileID: 21300000, guid: 0e48e1723e93b2f499685a2ede60b953, type: 3}
+  height: 1
+  heldExtraHeight: 0.55
+  heldStackStep: 0.1
+  size: 0.7
+  gap: 0.06
+  bobAmplitude: 0.05
+  bobPeriod: 0.8
 --- !u!1 &5891842248265545524
 GameObject:
   m_ObjectHideFlags: 0

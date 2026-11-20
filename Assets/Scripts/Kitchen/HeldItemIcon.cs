@@ -14,13 +14,13 @@ namespace BurgerCoop.Kitchen
         [Tooltip("그림이 없는 물건에 대신 그릴 동그라미 색")]
         [SerializeField] private Color fallbackColor = new Color(0.85f, 0.85f, 0.85f, 1f);
         [Tooltip("캐릭터 중심에서 아이콘까지의 높이 (월드 단위)")]
-        [SerializeField] private float height = 0.75f;
+        [SerializeField] private float height = 0.85f;
         [Tooltip("아이콘 크기 (월드 단위)")]
-        [SerializeField, Min(0.05f)] private float size = 0.4f;
+        [SerializeField, Min(0.05f)] private float size = 0.6f;
         [Tooltip("접시를 여러 장 들었을 때 최대 몇 장까지 겹쳐 그릴지")]
         [SerializeField, Min(1)] private int maxStacked = 5;
         [Tooltip("겹쳐 그릴 때 한 장마다 올라가는 높이 (월드 단위)")]
-        [SerializeField, Min(0f)] private float stackStep = 0.07f;
+        [SerializeField, Min(0f)] private float stackStep = 0.1f;
 
         private static Sprite circle;   // 모든 캐릭터가 같이 쓴다
 
