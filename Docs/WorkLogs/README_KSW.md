@@ -937,3 +937,30 @@
 
 ### 확인하지 못한 것
 - 움직임의 속도와 손맛은 캡처로 볼 수 없다. 사용자가 확인한다. 값은 Inspector에서 조정할 수 있다.
+
+## 2026-11-20 메인 화면 도트 꾸미기, 게임 이름 "Hambugi on & on" (사용자 요청)
+
+### 구현
+- 새 그림 `Assets/Art/UI/Menu/`:
+  - `menu_logo.png`(195x58 도트): 왼쪽에 버거(아이콘 3배), 오른쪽에 "Hambugi"(번 색) 윗줄, "on & on"(치즈 색) 아랫줄이 있다. 진갈색 외곽선 2칸과 그림자가 있다.
+  - `menu_bg_tile.png`(32x32): 진한 갈색 체크 바닥이다. 반복 타일로 쓴다.
+  - 가져오기: Point 필터, 압축 없음, PPU 100, Full Rect 메시.
+  - 그림 스크립트는 scratchpad의 `menu_art.py`(PNG 입출력은 `pngio.py`)다. 로고 글자는 스크립트 안의 비트맵 글자표로 그린다. 글자를 바꾸려면 `LINE1`, `LINE2`를 바꾸고(없는 글자는 표에 추가) 다시 실행한다.
+- 새 스크립트 `Menu/MenuBob.cs`: 위아래로 둥둥 뜨는 효과. 도트가 번지지 않게 `pixelStep` 단위로 끊어 움직인다. 진폭, 주기, 위상은 Inspector 값이다.
+- `MainMenu.unity`:
+  - `MainMenu` 배경 Image를 바닥 타일 Tiled로 바꿨다(도트 1칸 = 4px).
+  - 글자 제목 `Title`("BURGER CO-OP")을 지우고 `TitleLogo` Image를 (0, 290)에 975x290으로 두었다(도트 1칸 = 5px). `MenuBob`이 붙어 있다.
+  - 버튼 3개를 `ui_panel_counter.png` Sliced로 바꿨다(도트 1칸 = 4px). 글자는 진갈색 48 굵게, 4px 위로 올렸다. 버튼 위치를 0, -140, -280으로 내렸다. 강조/눌림 색은 따뜻한 색으로 바꿨다.
+  - `Decorations` 아래에 재료 아이콘 8개(버거, 번, 구운 패티, 채소, 동전, 고기, 다진 채소, 접시)를 양옆에 비스듬히 두었다(도트 1칸 = 6px). 각각 위상이 다른 `MenuBob`이 붙어 있고 클릭을 막지 않는다.
+  - 연결 창과 설정 창은 바꾸지 않았다.
+- `ProjectSettings`: `productName`을 "My project"에서 "Hambugi on & on"으로 바꿨다.
+- `AGENTS.md`의 게임명을 바꿨다.
+- 계획과 다른 점: 버튼용 새 그림을 만들지 않고 기존 `ui_panel_counter.png`를 그대로 썼다.
+
+### 확인한 것
+- 콘솔 오류와 경고 0.
+- `MainMenuUI`의 버튼, 연결 창, 설정 창 연결이 그대로다.
+
+### 확인하지 못한 것
+- 실제 화면과 움직임은 사용자가 확인한다.
+- `productName`이 바뀌어서 PlayerPrefs 저장 위치가 바뀐다. 기존 볼륨, 전체화면 설정은 처음값으로 돌아간다.
