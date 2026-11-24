@@ -14,8 +14,6 @@ namespace BurgerCoop.Kitchen
         private const int MaxSamples = 16;
         private const float ClockOffsetSmoothing = 0.1f;
 
-        private static readonly Color RemoteTint = new Color(0.45f, 0.8f, 1f, 1f);
-
         private readonly struct Sample
         {
             public readonly float Time;
@@ -44,9 +42,6 @@ namespace BurgerCoop.Kitchen
             body = GetComponent<Rigidbody2D>();
             body.bodyType = RigidbodyType2D.Kinematic;
             target = body.position;
-
-            var bodySprite = transform.Find("Body")?.GetComponent<SpriteRenderer>();
-            if (bodySprite != null) bodySprite.color = RemoteTint;
         }
 
         // sentAt은 상대 시계로 보낸 시각이다. 도착 시각으로 재생하면 네트워크 지터가 그대로 움직임에 보인다.
@@ -60,7 +55,7 @@ namespace BurgerCoop.Kitchen
             if (samples.Count > MaxSamples) samples.RemoveAt(0);
 
             MoveDirection = direction;
-            avatar.SetActivity(activity);   // 애니메이션은 PlayerAvatar.ActivityChanged에 연결한다
+            avatar.SetActivity(activity);   // 걷기 애니메이션은 PlayerSpriteAnimator가 활동과 MoveDirection으로 그린다
             avatar.SetHeld(held);           // 머리 위 아이콘은 HeldItemIcon이 그린다
         }
 

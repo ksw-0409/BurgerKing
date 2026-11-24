@@ -52,10 +52,11 @@ namespace BurgerCoop.Kitchen.EditorTools
             { 'T', "tile_stack" },
             { 'A', "tile_sauce" },
             { 'V', "tile_serve" },
-            { 'p', "tile_passing_bun" },
-            { 'i', "tile_passing_ingredient" },
-            { 'n', "tile_plates_new" },
-            { 'd', "tile_plates_used" },
+            // 가운데 기둥 전달대. 재료 두 칸(p, i)과 접시 두 칸(n, d)이 각각 같은 그림을 쓴다
+            { 'p', "tile_pass" },
+            { 'i', "tile_pass" },
+            { 'n', "tile_plates" },
+            { 'd', "tile_plates" },
             { 'r', "tile_plates_return" },   // 접시 반환구 (PlateReturn)
             { 't', "tile_tomato" },
             { 'b', "tile_beef" },

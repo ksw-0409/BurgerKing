@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using BurgerCoop.Kitchen;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -36,6 +37,8 @@ namespace BurgerCoop.Network
         public SessionMode Mode { get; private set; }
         public NetPeer Peer { get; private set; }
         public bool IsLoadingGame => loadingGame;
+        // 혼자 하기에서 고른 캐릭터. 2인 협동은 시작 위치로 정해지므로 쓰지 않는다.
+        public PlayerCharacter SoloCharacter { get; private set; }
         // 판이 끝나 결과창을 보는 중이다. 이때 상대가 나가도 메뉴로 끌려가지 않고 결과창에 남는다.
         public bool MatchFinished { get; set; }
 
@@ -80,9 +83,10 @@ namespace BurgerCoop.Network
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode) => loadingGame = false;
 
-        public void StartSolo()
+        public void StartSolo(PlayerCharacter character)
         {
             Mode = SessionMode.Solo;
+            SoloCharacter = character;
             LoadGameScene();
         }
 

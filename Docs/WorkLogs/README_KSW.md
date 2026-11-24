@@ -1083,3 +1083,70 @@
   - 들었을 때 추가 높이를 0.35에서 0.55로 올렸다. 키 중심은 1.55, 아래끝은 1.2다.
   - `heldStackStep`을 0.1로 바꿔 `HeldItemIcon`과 맞췄다.
 - 상대 캐릭터도 같은 프리팹이라 함께 커진다. 화면 확인은 사용자가 한다.
+
+## 2026-11-24 플레이어 캐릭터 그림(Boy/Girl), 걷기 애니메이션, 혼자 하기 캐릭터 선택 (사용자 요청)
+
+### 구현
+- 캐릭터 배정
+  - 2인 협동: 왼쪽에서 시작하는 호스트가 Boy, 오른쪽에서 시작하는 클라이언트가 Girl이다(`NetworkGame.HostCharacter/ClientCharacter`).
+  - 역할로 정해지므로 네트워크 메시지는 바꾸지 않았다(`ProtocolVersion` 유지).
+  - 혼자 하기: 메인 화면의 싱글 플레이 버튼이 캐릭터 선택 창을 연다. BOY/GIRL 버튼을 누르면 `NetworkSession.StartSolo(character)`로 시작한다. Main 씬을 바로 실행하면 Boy다.
+- 새 스크립트
+  - `Kitchen/Data/CharacterLook.cs`: 캐릭터 그림 묶음 ScriptableObject(방향별 대기 1장 + 걷기 8프레임, 선택 창 초상화, 걷기 fps 10). `PlayerCharacter`, `FacingDirection` enum도 여기 있다.
+  - `Kitchen/PlayerSpriteAnimator.cs`: 이동 방향(내 캐릭터는 Rigidbody2D 속도, 상대는 `RemotePlayerView.MoveDirection`)으로 4방향을 정하고, `Activity == Moving`이면 걷기 프레임을, 아니면 대기 그림을 보인다. Animator는 쓰지 않는다.
+  - `Kitchen/Editor/PlayerArtSetup.cs`: `Tools/Kitchen/Setup Player Art` 메뉴. 그림 가져오기 설정, Look 에셋 생성, Player 프리팹 연결을 다시 맞춘다. 그림을 바꾸면 다시 실행한다.
+  - `Menu/CharacterSelectPanel.cs`: 캐릭터 선택 창.
+- 그림 가져오기: PPU 32(타일과 도트 크기 동일, 캐릭터 약 1.75칸), Point, 압축 없음. 걷기 시트는 64x64 격자 8칸, 피벗은 칸 아래 가운데로 통일했다(전에는 자동 분할이라 칸마다 중심이 달라 흔들렸다).
+  - 파일 번호: 1 앞, 2 왼쪽, 3 오른쪽, 4 뒤. Boy는 `2-N`, Girl은 `1-N`. `-W`가 걷기, 번호만 있는 `2.png`/`1.png`의 첫 칸이 초상화다.
+- 데이터: `Assets/Data/Kitchen/BoyLook.asset`, `GirlLook.asset`.
+- `Player.prefab`: 임시 `Face` 삭제, `Body`는 흰색, 스케일 1, y -0.49(발끝을 충돌체 아래끝에 맞춤), `PlayerSpriteAnimator` 추가.
+- 머리 위 표시를 캐릭터 머리(약 1.35) 위로 올렸다: `HeldItemIcon.height` 0.85 -> 1.75, `InteractKeyHint.height` 1.0 -> 1.9 (스크립트 기본값과 프리팹 모두).
+- `RemotePlayerView`: 캐릭터가 그림으로 구분되므로 상대 캐릭터 하늘색 칠하기를 없앴다.
+- `MainMenu.unity`: 환경설정 창을 복제해 `CharacterSelectPanel`을 만들었다(제목 CHOOSE YOUR CHEF, 닫기 X, 초상화가 들어간 BOY/GIRL 버튼). `MainMenuUI.characterSelect`에 연결했다.
+
+### 확인한 것
+- 컴파일 오류와 경고 0. Look 에셋의 방향별 그림(64x64, PPU 32, 걷기 8프레임), 프리팹 연결, Main 씬 Player 인스턴스에 몸통 관련 오버라이드가 없는 것을 확인했다.
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 확인한다: 선택 창 모양(버튼 글자 크기, 초상화 위치), 4방향 걷기/멈춤, 2인에서 상대 캐릭터 방향과 걷기, 머리 위 아이콘/키 높이, 큰 캐릭터가 장소 그림과 겹치는 모습.
+- 정렬은 Y축 정렬을 쓰지 않아 캐릭터가 항상 장소 그림 위에 그려진다(정렬 순서 5, 기존과 같음).
+- `ProjectSettings/Packages/com.unity.ai.assistant/Settings.json`은 Unity AI Assistant(MCP)가 바꾼 것으로 이 작업과 관계없다.
+
+## 2026-11-24 미니게임 중 머리 위 활동 아이콘 (사용자 요청)
+
+### 구현
+- 미니게임 중인 플레이어 머리 위에 하는 일을 움직이는 아이콘으로 띄운다. 활동은 이미 위치와 함께 동기화되므로 상대 화면에서도 보인다. 네트워크 변경은 없다.
+  - `Hambugi_Ic_Cook_Cook`(칼질): 빵 자르기(`PlayingBun`), 다지기(`Chopping`)
+  - `Hambugi_Ic_Arcade_Play`(조이스틱): 굽기(`PlayingPatty`), 쌓기(`PlayingStack`), 설거지(`Washing`)
+  - 서빙, 대기, 이동에는 띄우지 않는다.
+- 새 스크립트
+  - `Kitchen/Data/ActivityIconSet.cs`: 활동별 프레임 표(한 그림을 여러 활동이 함께 쓴다)와 fps(6).
+  - `Kitchen/PlayerActivityIcon.cs`: `PlayerAvatar.ActivityChanged`로 켜고 끄며 프레임을 넘긴다. 크기 0.8(들고 있는 물건 아이콘 0.6보다 크게), 높이 1.85. 물건을 들고 있으면 0.6 + 접시 장수만큼 더 올린다. 정렬 순서 26.
+- 그림 가져오기: 두 아이콘 모두 128x32 그림을 32x32 격자 4칸으로 다시 나눴다(전에는 자동 분할 6칸/4칸). Point, 압축 없음, PPU 32. `Tools/Kitchen/Setup Player Art` 메뉴에 포함했다.
+- 데이터: `Assets/Data/Kitchen/ActivityIconSet.asset`. `Player.prefab`에 `PlayerActivityIcon`을 붙였다.
+
+### 확인한 것
+- 컴파일 오류와 경고 0. 활동별 프레임(4장, 32x32), 프리팹 연결을 확인했다. 아이콘 그림을 쓰는 다른 에셋은 없다.
+
+### 확인하지 못한 것
+- 플레이 화면은 사용자가 확인한다: 2인에서 상대 미니게임 중 아이콘이 뜨고 끝나면 사라지는지, 크기와 높이, 애니메이션 속도.
+
+## 2026-11-24 다진 채소 아이콘 가시성 개선 (사용자 요청: 잘 안 보인다)
+
+- `Assets/Art/Icons/icon_veggie_chopped.png`를 다시 그렸다. 16x16 크기와 가져오기 설정(PPU 16, Point)은 그대로다.
+  - 전에는 초록/빨강 점이 흩어져 있어 바닥이나 장소 위에서 잘 보이지 않았다.
+  - 지금은 진갈색 외곽선이 있는 나무 도마(오른쪽 손잡이, 아래 옆면 1줄) 위에 채소 조각을 한 더미로 모았다. 채소 색은 기존 그림의 색을 그대로 썼다.
+  - 같은 파일이라 이 그림을 쓰는 모든 곳(머리 위 아이콘, 전달대, 장소 결과 칸, 쌓기대, 메인 화면)이 함께 바뀐다. 코드와 데이터는 바꾸지 않았다.
+  - 그림 스크립트는 scratchpad의 `veggie_chopped_icon.ps1`이다(Pillow가 없어 System.Drawing으로 그렸다).
+- 확인: Unity에서 다시 가져와 16x16, PPU 16, Point로 읽히는 것을 확인했다. 실제 화면은 사용자가 확인한다.
+
+## 2026-11-24 가운데 전달대 타일 그림 교체 (사용자 요청)
+
+- 가운데 기둥 전달대 4칸의 그림을 새 그림으로 바꿨다.
+  - 재료 전달대 두 칸(p, i): `tile_passing_bun`, `tile_passing_ingredient` -> `tile_pass`
+  - 접시 전달대 두 칸(n, d): `tile_plates_new`, `tile_plates_used` -> `tile_plates`
+- 새 그림 가져오기 설정을 기존 타일과 맞췄다: PPU 32, Point, 압축 없음, 밉맵 끔, 32x48 한 장, 피벗 아래 왼쪽(위로 돌출되는 타일). 처음 들어왔을 때는 PPU 100, Bilinear, 압축이라 작고 흐리게 나올 상태였다.
+- `KitchenTilemapBuilder.SpriteByCode` 매핑을 바꿔 `Build Tilemap`을 다시 돌려도 같은 그림이 나온다.
+- Main 씬은 `Build Tilemap` 전체 재실행 대신(Grid와 장소/플레이어 위치를 다시 만들어 이후 손으로 고친 것이 사라질 수 있다) `Tilemap.SwapTile`로 그 4칸만 바꿨다. 충돌 칸은 그대로다.
+- 새 타일 에셋: `Assets/Art/BackGround/Tiles/tile_pass.asset`, `tile_plates.asset`. 옛 타일 에셋과 그림은 지우지 않았다(이제 씬에서 쓰지 않음).
+- 확인: Main 씬에 옛 전달대 타일 참조 0, 새 타일 참조 확인, 콘솔 오류 없음. 실제 화면은 사용자가 확인한다.

@@ -12,7 +12,7 @@ namespace BurgerCoop.Kitchen
         [SerializeField] private Sprite keyE;
         [SerializeField] private Sprite keySpace;
         [Tooltip("빈손일 때 캐릭터 중심에서 키까지의 높이 (월드 단위)")]
-        [SerializeField] private float height = 1.0f;
+        [SerializeField] private float height = 1.9f;
         [Tooltip("물건을 들었을 때 들고 있는 아이콘 위로 더 올릴 높이 (월드 단위)")]
         [SerializeField] private float heldExtraHeight = 0.55f;
         [Tooltip("접시를 겹쳐 들 때 한 장마다 더 올릴 높이. HeldItemIcon의 stackStep과 맞춘다")]

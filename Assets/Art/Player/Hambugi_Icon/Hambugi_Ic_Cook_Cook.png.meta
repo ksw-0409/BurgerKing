@@ -52,7 +52,7 @@ TextureImporter:
   maxTextureSize: 2048
   textureSettings:
     serializedVersion: 2
-    filterMode: 1
+    filterMode: 0
     aniso: 1
     mipBias: 0
     wrapU: 1
@@ -66,7 +66,7 @@ TextureImporter:
   spriteMeshType: 1
   alignment: 0
   spritePivot: {x: 0.5, y: 0.5}
-  spritePixelsToUnits: 100
+  spritePixelsToUnits: 32
   spriteBorder: {x: 0, y: 0, z: 0, w: 0}
   spriteGenerateFallbackPhysicsShape: 1
   alphaUsage: 1
@@ -90,7 +90,7 @@ TextureImporter:
     maxTextureSize: 2048
     resizeAlgorithm: 0
     textureFormat: -1
-    textureCompression: 1
+    textureCompression: 0
     compressionQuality: 50
     crunchedCompression: 0
     allowsAlphaSplitting: 0
@@ -118,12 +118,12 @@ TextureImporter:
       name: Hambugi_Ic_Cook_Cook_0
       rect:
         serializedVersion: 2
-        x: 4
-        y: 22
-        width: 29
-        height: 8
+        x: 0
+        y: 0
+        width: 32
+        height: 32
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -140,12 +140,12 @@ TextureImporter:
       name: Hambugi_Ic_Cook_Cook_1
       rect:
         serializedVersion: 2
-        x: 36
-        y: 22
-        width: 29
-        height: 8
+        x: 32
+        y: 0
+        width: 32
+        height: 32
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -162,12 +162,12 @@ TextureImporter:
       name: Hambugi_Ic_Cook_Cook_2
       rect:
         serializedVersion: 2
-        x: 65
-        y: 3
+        x: 64
+        y: 0
         width: 32
-        height: 26
+        height: 32
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -184,12 +184,12 @@ TextureImporter:
       name: Hambugi_Ic_Cook_Cook_3
       rect:
         serializedVersion: 2
-        x: 97
-        y: 3
-        width: 31
-        height: 26
+        x: 96
+        y: 0
+        width: 32
+        height: 32
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -202,55 +202,11 @@ TextureImporter:
       indices: 
       edges: []
       weights: []
-    - serializedVersion: 2
-      name: Hambugi_Ic_Cook_Cook_4
-      rect:
-        serializedVersion: 2
-        x: 1
-        y: 3
-        width: 30
-        height: 18
-      alignment: 0
-      pivot: {x: 0, y: 0}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      customData: 
-      outline: []
-      physicsShape: []
-      tessellationDetail: -1
-      bones: []
-      spriteID: 4fcb95d794f604670800000000000000
-      internalID: 8520932856411307252
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
-    - serializedVersion: 2
-      name: Hambugi_Ic_Cook_Cook_5
-      rect:
-        serializedVersion: 2
-        x: 33
-        y: 3
-        width: 30
-        height: 18
-      alignment: 0
-      pivot: {x: 0, y: 0}
-      border: {x: 0, y: 0, z: 0, w: 0}
-      customData: 
-      outline: []
-      physicsShape: []
-      tessellationDetail: -1
-      bones: []
-      spriteID: a162aa9e90a356390800000000000000
-      internalID: -7825784963237009894
-      vertices: []
-      indices: 
-      edges: []
-      weights: []
     outline: []
     customData: 
     physicsShape: []
     bones: []
-    spriteID: 
+    spriteID: 4088ae59775e20542af6e8e3025c29d6
     internalID: 0
     vertices: []
     indices: 
@@ -264,8 +220,6 @@ TextureImporter:
       Hambugi_Ic_Cook_Cook_1: 6770125812146083726
       Hambugi_Ic_Cook_Cook_2: -6702696142266825438
       Hambugi_Ic_Cook_Cook_3: 7344333147437486904
-      Hambugi_Ic_Cook_Cook_4: 8520932856411307252
-      Hambugi_Ic_Cook_Cook_5: -7825784963237009894
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

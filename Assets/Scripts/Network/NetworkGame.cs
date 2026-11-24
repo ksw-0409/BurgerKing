@@ -14,6 +14,9 @@ namespace BurgerCoop.Network
         private const float PlayerStateInterval = 0.05f;
         private const int ClientPlayerId = 1;
         private const double UnstableAfterSeconds = 2.0;   // 끊김으로 판단하는 시간(5초)보다 먼저 알린다
+        // 왼쪽에서 시작하는 호스트가 Boy, 오른쪽에서 시작하는 클라이언트가 Girl이다.
+        private const PlayerCharacter HostCharacter = PlayerCharacter.Boy;
+        private const PlayerCharacter ClientCharacter = PlayerCharacter.Girl;
 
         [SerializeField] private PlayerAvatar localPlayer;
         [SerializeField] private GameObject playerPrefab;
@@ -50,6 +53,7 @@ namespace BurgerCoop.Network
             switch (mode)
             {
                 case SessionMode.Solo:
+                    SetCharacter(localPlayer, session != null ? session.SoloCharacter : PlayerCharacter.Boy);
                     BeginLocalPlay(hostStart);
                     Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
                     break;
@@ -97,11 +101,19 @@ namespace BurgerCoop.Network
             Game.State.Changed += MarkSnapshotDirty;
             Game.State.Served += ForwardServed;
             Game.MatchEnded += ForwardMatchEnd;
+            SetCharacter(localPlayer, HostCharacter);
             BeginLocalPlay(hostStart);
             Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
             SendSnapshot();
             SendReliable(NetMessages.MatchStart());
-            SpawnRemote(clientStart);
+            SpawnRemote(clientStart, ClientCharacter);
+        }
+
+        // 2인 협동의 캐릭터는 역할(시작 위치)로 정해져 양쪽이 메시지 없이 같은 결과를 낸다.
+        private static void SetCharacter(PlayerAvatar player, PlayerCharacter character)
+        {
+            var animator = player.GetComponent<PlayerSpriteAnimator>();
+            if (animator != null) animator.SetCharacter(character);
         }
 
         private void BeginLocalPlay(Vector2 start)
@@ -111,7 +123,7 @@ namespace BurgerCoop.Network
             localPlayer.SetMovementLocked(false);
         }
 
-        private void SpawnRemote(Vector2 start)
+        private void SpawnRemote(Vector2 start, PlayerCharacter character)
         {
             // 꺼진 부모 아래에 만들어, 입력 컴포넌트가 켜지기 전에 비활성화한다.
             var holder = new GameObject("RemotePlayerHolder");
@@ -122,6 +134,7 @@ namespace BurgerCoop.Network
             go.GetComponent<PlayerMotor>().enabled = false;
             go.GetComponent<PlayerInteractor>().enabled = false;
             remote = go.AddComponent<RemotePlayerView>();
+            SetCharacter(go.GetComponent<PlayerAvatar>(), character);
 
             go.transform.SetParent(null, true);
             Destroy(holder);
@@ -302,9 +315,10 @@ namespace BurgerCoop.Network
                 case NetMessageType.MatchStart:
                     if (clientCommands != null) break;   // 한 연결에 한 판이다
                     clientCommands = new ClientCommands(peer);
+                    SetCharacter(localPlayer, ClientCharacter);
                     BeginLocalPlay(clientStart);
                     Game.StartMatch(clientCommands, false);
-                    SpawnRemote(hostStart);
+                    SpawnRemote(hostStart, HostCharacter);
                     break;
                 case NetMessageType.InteractResponse:
                     int requestId = reader.ReadInt32();

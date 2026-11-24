@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1f292a1e08b81348b9a44aa87da9ce0, type: 3}
+  m_Name: ActivityIconSet
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.ActivityIconSet
+  entries:
+  - activities: 0200000007000000
+    frames:
+    - {fileID: -9108672489700047115, guid: cfad301f18181be42a9efc7125c53d2e, type: 3}
+    - {fileID: 6770125812146083726, guid: cfad301f18181be42a9efc7125c53d2e, type: 3}
+    - {fileID: -6702696142266825438, guid: cfad301f18181be42a9efc7125c53d2e, type: 3}
+    - {fileID: 7344333147437486904, guid: cfad301f18181be42a9efc7125c53d2e, type: 3}
+  - activities: 030000000400000005000000
+    frames:
+    - {fileID: -2597127375759910903, guid: 15930cb39323fcb4999211a8053de525, type: 3}
+    - {fileID: 30798491720165775, guid: 15930cb39323fcb4999211a8053de525, type: 3}
+    - {fileID: -13136398948031535, guid: 15930cb39323fcb4999211a8053de525, type: 3}
+    - {fileID: 6482188924830063012, guid: 15930cb39323fcb4999211a8053de525, type: 3}
+  fps: 6
