@@ -186,6 +186,18 @@ namespace BurgerCoop.Core
             }
         }
 
+        // 플레이어가 게임을 나갔다. 그 플레이어가 열어 둔 세션을 진행도 없이 모두 닫는다.
+        // 주문 선점과 설거지통, 도마 점유가 풀려 남은 사람이 이어서 할 수 있다. 닫은 세션 수를 돌려준다.
+        public int AbandonSessions(int playerId)
+        {
+            var owned = new List<int>();
+            foreach (var pair in sessions)
+                if (pair.Value.PlayerId == playerId) owned.Add(pair.Key);
+
+            foreach (int sessionId in owned) Leave(playerId, sessionId, 0);
+            return owned.Count;
+        }
+
         // 닦은 접시를 싱크대 위에 올린다. E로 한 번에 집어 간다.
         private string WashPlates(int cleaned)
         {

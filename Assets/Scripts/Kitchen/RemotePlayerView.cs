@@ -35,6 +35,9 @@ namespace BurgerCoop.Kitchen
 
         // 이동 애니메이션에서 바라보는 방향으로 쓸 값
         public Vector2 MoveDirection { get; private set; }
+        // 마지막으로 받은 위치(보간 전). 상대가 나갔을 때 다시 들어올 자리로 기억한다.
+        public Vector2 LastReceivedPosition { get; private set; }
+        public bool HasReceived => samples.Count > 0;
 
         private void Awake()
         {
@@ -51,12 +54,28 @@ namespace BurgerCoop.Kitchen
             clockOffset = hasClockOffset ? Mathf.Lerp(clockOffset, offset, ClockOffsetSmoothing) : offset;
             hasClockOffset = true;
 
+            LastReceivedPosition = position;
             samples.Add(new Sample(sentAt, position));
             if (samples.Count > MaxSamples) samples.RemoveAt(0);
 
             MoveDirection = direction;
             avatar.SetActivity(activity);   // 걷기 애니메이션은 PlayerSpriteAnimator가 활동과 MoveDirection으로 그린다
             avatar.SetHeld(held);           // 머리 위 아이콘은 HeldItemIcon이 그린다
+        }
+
+        // 다시 들어온 상대를 position에 놓는다. 새 프로그램은 시계 기준이 달라 이전 샘플과 시계 차이를 버린다.
+        public void ResetTo(Vector2 position, ItemStack held)
+        {
+            samples.Clear();
+            hasClockOffset = false;
+            clockOffset = 0f;
+            MoveDirection = Vector2.zero;
+            LastReceivedPosition = position;
+            target = position;
+            body.position = position;
+            transform.position = position;
+            avatar.SetActivity(PlayerActivity.Idle);
+            avatar.SetHeld(held);
         }
 
         private void Update()

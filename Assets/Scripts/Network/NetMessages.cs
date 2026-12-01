@@ -20,6 +20,7 @@ namespace BurgerCoop.Network
         ItemRequest = 9,        // 신뢰성: 클라이언트 -> 호스트. 전달대/쌓기대에 놓거나 집는다
         ItemResponse = 10,      // 신뢰성: 호스트 -> 클라이언트
         MatchEnd = 11,          // 신뢰성: 호스트 -> 클라이언트. 제한 시간이 끝났다. 번 돈과 서빙한 버거 목록
+        ClientHeld = 12,        // 신뢰성: 클라이언트 -> 호스트. 손의 물건과 자취. 나갔다 들어올 때 돌려주려고 호스트가 기록한다
     }
 
     public enum ItemRequestMode : byte
@@ -39,6 +40,20 @@ namespace BurgerCoop.Network
         // 물리 엔진에 NaN이 들어가면 오브젝트가 망가지므로 적용하기 전에 확인한다.
         public bool IsFinite =>
             float.IsFinite(SentAt) && float.IsFinite(X) && float.IsFinite(Y) && float.IsFinite(DirX) && float.IsFinite(DirY);
+    }
+
+    // 판 시작(재접속 포함) 때 호스트가 클라이언트에게 주는 시작 상태
+    public struct MatchStartMessage
+    {
+        public float TimeLeft;   // 중간에 들어와도 남은 시간이 호스트와 같도록
+        public float X, Y;           // 클라이언트를 놓을 자리
+        public float HostX, HostY;   // 지금 호스트 캐릭터의 자리
+        public ItemStack Held;
+        public ItemSpot[] Trail;
+        public bool Rejoin;
+
+        public bool IsFinite =>
+            float.IsFinite(TimeLeft) && float.IsFinite(X) && float.IsFinite(Y) && float.IsFinite(HostX) && float.IsFinite(HostY);
     }
 
     // 메시지와 바이트 배열 사이의 변환. 받는 쪽은 첫 바이트(NetMessageType)를 읽은 뒤 해당 Read를 부른다.
@@ -308,7 +323,35 @@ namespace BurgerCoop.Network
             return new MatchResult(money, served, grades);
         }
 
-        public static byte[] MatchStart() => Build(NetMessageType.MatchStart);
+        public static byte[] MatchStart(MatchStartMessage m) => Build(NetMessageType.MatchStart, w =>
+        {
+            w.Write(m.TimeLeft);
+            w.Write(m.X);
+            w.Write(m.Y);
+            w.Write(m.HostX);
+            w.Write(m.HostY);
+            WriteStack(w, m.Held);
+            WriteTrail(w, m.Trail);
+            w.Write(m.Rejoin);
+        });
+
+        public static MatchStartMessage ReadMatchStart(BinaryReader r) => new MatchStartMessage
+        {
+            TimeLeft = r.ReadSingle(),
+            X = r.ReadSingle(),
+            Y = r.ReadSingle(),
+            HostX = r.ReadSingle(),
+            HostY = r.ReadSingle(),
+            Held = ReadStack(r),
+            Trail = ReadTrail(r),
+            Rejoin = r.ReadBoolean(),
+        };
+
+        public static byte[] ClientHeld(ItemStack held, ItemSpot[] trail) => Build(NetMessageType.ClientHeld, w =>
+        {
+            WriteStack(w, held);
+            WriteTrail(w, trail);
+        });
 
         public static byte[] ClientReady() => Build(NetMessageType.ClientReady);
 

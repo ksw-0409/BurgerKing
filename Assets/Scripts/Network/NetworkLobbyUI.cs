@@ -42,6 +42,7 @@ namespace BurgerCoop.Network
             session.Disconnected += OnDisconnected;
 
             SetConnecting(false);
+            if (!string.IsNullOrEmpty(NetworkSession.LastHostAddress)) addressInput.text = NetworkSession.LastHostAddress;
             ShowStatus(NetworkSession.PendingStatus ?? "");
             NetworkSession.PendingStatus = null;
         }

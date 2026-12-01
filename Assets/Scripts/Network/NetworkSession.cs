@@ -28,6 +28,10 @@ namespace BurgerCoop.Network
 
         // 게임 중 끊겨 메뉴로 돌아온 뒤 보여줄 문구
         public static string PendingStatus;
+        // 마지막으로 참가한 호스트 주소. 나갔다가 다시 들어올 때 연결 창에 미리 채운다.
+        public static string LastHostAddress;
+
+        private const string RejoinHint = "\nJOIN AGAIN TO REJOIN";
 
         private readonly Queue<byte[]> bufferedReliable = new Queue<byte[]>();
         private Action<byte[]> reliableHandler;
@@ -40,10 +44,25 @@ namespace BurgerCoop.Network
         // 혼자 하기에서 고른 캐릭터. 2인 협동은 시작 위치로 정해지므로 쓰지 않는다.
         public PlayerCharacter SoloCharacter { get; private set; }
         // 판이 끝나 결과창을 보는 중이다. 이때 상대가 나가도 메뉴로 끌려가지 않고 결과창에 남는다.
-        public bool MatchFinished { get; set; }
+        // 호스트는 이때부터 새 접속을 받지 않는다.
+        public bool MatchFinished
+        {
+            get => matchFinished;
+            set
+            {
+                matchFinished = value;
+                if (Peer != null && Peer.IsHost) Peer.AcceptingClients = !value;
+            }
+        }
+        private bool matchFinished;
+
+        // 판이 시작되었다. 호스트는 이때부터 상대가 나가도 판을 이어 가고 재접속을 기다린다.
+        public bool MatchInProgress { get; set; }
 
         public event Action Connected;
         public event Action<string> Disconnected;
+        // 호스트만: 판 도중 상대가 나갔다. 연결은 유지되고 다시 들어오면 ClientReady가 온다.
+        public event Action<string> RemoteLeft;
 
         // Domain Reload를 끈 상태에서도 이전 플레이의 값이 남지 않게 한다.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -51,6 +70,7 @@ namespace BurgerCoop.Network
         {
             Instance = null;
             PendingStatus = null;
+            LastHostAddress = null;
         }
 
         public static NetworkSession GetOrCreate()
@@ -130,6 +150,7 @@ namespace BurgerCoop.Network
             }
 
             Mode = SessionMode.Client;
+            LastHostAddress = address;
             AttachPeer(peer);
             return null;
         }
@@ -149,7 +170,8 @@ namespace BurgerCoop.Network
             Peer?.Dispose();
             Peer = null;
             Mode = SessionMode.None;
-            MatchFinished = false;
+            matchFinished = false;
+            MatchInProgress = false;
             bufferedReliable.Clear();
         }
 
@@ -166,6 +188,7 @@ namespace BurgerCoop.Network
             Peer = peer;
             peer.Connected += OnPeerConnected;
             peer.Disconnected += OnPeerDisconnected;
+            peer.RemoteLeft += OnRemoteLeft;
             peer.ReliableReceived += OnReliableReceived;
             peer.UnreliableReceived += payload => unreliableHandler?.Invoke(payload);
         }
@@ -177,10 +200,20 @@ namespace BurgerCoop.Network
         }
 
         // 씬을 불러오는 동안에도 Update가 돌아 하트비트가 끊기지 않도록 비동기로 불러온다.
+        // 호스트가 판 도중 재접속을 받으면 이미 게임 씬에 있으므로 씬을 다시 불러오지 않는다.
         private void OnPeerConnected()
         {
             Connected?.Invoke();
-            LoadGameScene();
+            if (!InGameScene) LoadGameScene();
+        }
+
+        private bool InGameScene => loadingGame || SceneManager.GetActiveScene().name != MenuSceneName;
+
+        // 판이 시작되기 전(씬을 불러오는 중)에 나가면 판을 이어 갈 수 없으므로 예전처럼 시작 화면으로 돌아간다.
+        private void OnRemoteLeft(string reason)
+        {
+            if (MatchInProgress) RemoteLeft?.Invoke(reason);
+            else OnPeerDisconnected(reason);
         }
 
         private void LoadGameScene()
@@ -193,14 +226,16 @@ namespace BurgerCoop.Network
 
         private void OnPeerDisconnected(string reason)
         {
-            bool inGame = loadingGame || SceneManager.GetActiveScene().name != MenuSceneName;
+            bool inGame = InGameScene;
             bool stayOnResults = MatchFinished;
+            // 클라이언트가 판 도중 끊겼다면 호스트가 판을 이어 가고 있으므로 다시 들어올 수 있다.
+            bool canRejoin = Mode == SessionMode.Client && MatchInProgress && !MatchFinished;
             Close();
             Disconnected?.Invoke(reason);
 
             // 메뉴에서 접속에 실패한 경우에는 창이 이미 떠 있으므로 문구만 바꾸면 된다.
             if (!inGame || stayOnResults) return;
-            PendingStatus = reason;
+            PendingStatus = canRejoin ? reason + RejoinHint : reason;
             SceneManager.LoadScene(MenuSceneName);
         }
 

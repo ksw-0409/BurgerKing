@@ -1150,3 +1150,42 @@
 - Main 씬은 `Build Tilemap` 전체 재실행 대신(Grid와 장소/플레이어 위치를 다시 만들어 이후 손으로 고친 것이 사라질 수 있다) `Tilemap.SwapTile`로 그 4칸만 바꿨다. 충돌 칸은 그대로다.
 - 새 타일 에셋: `Assets/Art/BackGround/Tiles/tile_pass.asset`, `tile_plates.asset`. 옛 타일 에셋과 그림은 지우지 않았다(이제 씬에서 쓰지 않음).
 - 확인: Main 씬에 옛 전달대 타일 참조 0, 새 타일 참조 확인, 콘솔 오류 없음. 실제 화면은 사용자가 확인한다.
+
+## 2026-11-30 2인 협동: 클라이언트가 나가도 판 유지, 재접속 (사용자 요청)
+
+### 동작
+- 판 도중 클라이언트가 나가면(창 닫기의 `Bye`, 소켓 끊김, 5초 시간 초과) 호스트는 시작 화면으로 가지 않고 판을 이어 간다. 이동, 상호작용, 주문 생성 모두 그대로다.
+- 호스트가 나가면 예전처럼 판이 끝나고 클라이언트는 시작 화면으로 간다.
+- 나간 클라이언트는 시작 화면의 2 PLAYERS에서 같은 IP로 JOIN하면 다시 들어간다. 마지막 주소가 미리 채워지고 `JOIN AGAIN TO REJOIN` 안내가 붙는다.
+- 재접속 배치:
+  - 빈손/물건을 든 채 서 있었음: 마지막 위치에 같은 물건(자취 포함)을 들고 나온다.
+  - 미니게임 중이었음: 진행도는 버리고 미니게임 직전에 들던 물건을 들고 그 발판 앞(미니게임 중에는 이동이 잠겨 있어 마지막 위치가 곧 발판 앞)에 나온다. 나가는 순간 호스트가 주문 선점, 쌓기 접시와 쌓기대, 설거지통과 도마 점유를 풀어 호스트가 이어서 할 수 있다.
+  - 그 자리가 호스트 캐릭터나 벽과 겹치면 가장 가까운 빈자리로 옮긴다.
+- 호스트 화면 안내: `PLAYER 2 LEFT - WAITING TO REJOIN`, `PLAYER 2 REJOINED`. 클라이언트에는 `REJOINED THE KITCHEN`.
+- 판이 시작되기 전(씬 로딩 중)에 나가면 예전처럼 호스트도 시작 화면으로 돌아간다. 결과창을 보는 중의 접속은 `MATCH ALREADY ENDED`로 거절한다.
+
+### 구현
+- `NetPeer`: 호스트는 상대가 끊기면 `Close` 대신 그 연결만 내려놓고(`DropRemote`) `RemoteLeft`를 낸 뒤 다음 접속을 받는다. 새 접속은 새 토큰을 받는다. `AcceptingClients`, `RejectReason.MatchOver` 추가. `ProtocolVersion` 12 -> 13.
+- `NetworkSession`: `MatchInProgress`(판 시작 후 호스트가 남을지), `RemoteLeft` 이벤트, `LastHostAddress`. 게임 씬에서 재접속을 받으면 씬을 다시 불러오지 않는다. `MatchFinished`가 켜지면 새 접속을 막는다.
+- `NetMessages`: `ClientHeld`(C->S, 손의 물건과 자취) 추가. `MatchStart`에 남은 시간, 내 자리, 호스트 자리, 물건, 자취, 재접속 여부를 싣는다(`MatchStartMessage`).
+- `Core/PlayerSlotRecord.cs`(새 파일, Unity 비의존): 호스트가 기억하는 상대의 위치, 물건, 미니게임 세션과 그 직전 물건.
+- `KitchenRules.AbandonSessions(playerId)`: 그 플레이어의 세션을 진행도 없이 모두 닫는다.
+- `Kitchen/SpawnPlacement.cs`(새 파일): `Physics2D.OverlapCircle`(트리거 제외)로 빈자리를 고리 모양으로 찾는다. 수치는 `KitchenSettings.rejoinClearance/rejoinSearchStep/rejoinSearchRings`.
+- `RemotePlayerView`: `LastReceivedPosition`, `ResetTo`(새 프로그램은 시계 기준이 달라 샘플과 시계 차이를 버린다).
+- `GameManager.StartMatch`: 클라이언트가 판 도중 들어올 때 남은 시간을 받는다.
+- `NetworkGame`: 호스트의 이탈/재접속 처리, 클라이언트의 `ClientHeld` 보고와 시작 상태 적용. 상대가 없는 동안에는 아무것도 보내지 않는다(전체 스냅샷을 재접속 때 다시 보낸다).
+
+### 확인
+- 배치 모드 컴파일 오류 0. EditMode 테스트 30개 중 29개 통과. 새 테스트 6개(세션 해제 3, 기록 2, `MatchStart` 왕복 1)는 모두 통과했다.
+  - 실패 1개 `LastPlateGoesToFirstRequest`는 이번 작업 전부터 있던 것이다. 테스트는 `NO CLEAN PLATE - WASH DISHES`를 기대하는데 규칙 문구는 `NO CLEAN PLATE ON THE STACK`이다.
+- E2E(`Tools/Network Test`)를 새 동작에 맞게 고쳤다. 실행은 하지 않았다(플레이 모드 필요).
+  - Host With Fake Client: Bye 뒤 호스트가 판에 남는지.
+  - Host Detects Silent Client: 번 미니게임 중 말없이 사라짐 -> 호스트 안내, 번 선점 해제 -> 재접속 시 번을 든 채 빈자리, 남은 시간 확인.
+  - Host Survives Bad Messages: 판 도중 나가면 남고, 로딩 중 나가면 메뉴로 가는지.
+
+### 알려진 한계
+- 게임 안에 나가기 버튼은 없다. 나가는 방법은 창 닫기나 연결 끊김뿐이다.
+- 재접속하는 사람이 같은 사람인지는 확인하지 않는다.
+- 설거지 도중에 나가면 닦던 접시도 전부 더러운 접시로 돌아간다(미니게임 직전 물건 기준).
+- 연결이 말없이 끊긴 경우 호스트는 5초가 지나야 나간 것으로 본다. 그 전에 다시 접속하면 `ROOM IS FULL`이다.
+- 빈자리 찾기는 충돌체만 본다. 벽 너머 맵 밖이 비어 있으면 그쪽을 고를 수 있다. 안쪽 고리부터 보므로 보통은 가까운 바닥이 먼저 잡힌다.
