@@ -55,6 +55,14 @@ namespace BurgerCoop.Kitchen
         [Tooltip("장소 중심에서 이 거리 안이면 상호작용할 수 있다 (월드 단위)")]
         [Min(0.5f)] public float interactRange = 1.8f;
 
+        [Header("재접속 배치 (2인 협동)")]
+        [Tooltip("다시 들어온 플레이어를 놓을 자리에 비어 있어야 하는 반지름 (월드 단위). 캐릭터 충돌체(0.4)보다 조금 크게 둔다")]
+        [Min(0.1f)] public float rejoinClearance = 0.45f;
+        [Tooltip("마지막 위치가 막혀 있으면 이 간격으로 바깥쪽 고리를 넓혀 가며 빈자리를 찾는다 (월드 단위)")]
+        [Min(0.1f)] public float rejoinSearchStep = 0.5f;
+        [Tooltip("빈자리를 찾을 고리 수. 다 막혀 있으면 마지막 위치에 그대로 놓는다")]
+        [Range(1, 16)] public int rejoinSearchRings = 6;
+
         [Header("입력 보호 (Space가 겹치는 문제 방지)")]
         [Tooltip("미니게임이 시작된 뒤 이 시간 동안은 미니게임이 Space 입력을 무시한다")]
         [Min(0f)] public float minigameInputGuard = 0.25f;

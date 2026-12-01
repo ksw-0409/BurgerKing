@@ -10,10 +10,12 @@ namespace BurgerCoop.Network
     {
         Full = 0,
         VersionMismatch = 1,
+        MatchOver = 2,   // 판이 끝나 결과창을 보는 중이라 새로 들어올 수 없다
     }
 
     // 상대 한 명과의 연결. 접속 절차, 신뢰성 메시지, 하트비트는 TCP로, 위치 같은 최신 상태는 UDP로 보낸다.
     // 호스트는 TCP와 UDP를 같은 포트 번호로 열고 한 명만 받는다.
+    // 호스트는 상대가 나가도 닫히지 않고 다음 접속을 기다린다(재접속). 클라이언트는 호스트와 끊기면 닫힌다.
     public class NetPeer : IDisposable
     {
         private struct PendingClient
@@ -22,7 +24,7 @@ namespace BurgerCoop.Network
             public double Since;
         }
 
-        public const byte ProtocolVersion = 12;   // 메시지 형식이 바뀌면 올린다
+        public const byte ProtocolVersion = 13;   // 메시지 형식이 바뀌면 올린다
         public const int DefaultPort = 7777;
         public const int MaxReliablePayload = TcpStream.MaxPayload;
         public const double TimeoutSeconds = 5.0;
@@ -57,13 +59,18 @@ namespace BurgerCoop.Network
         private bool closed;
 
         public event Action Connected;
+        // 이 연결이 완전히 닫혔다. 클라이언트에서만 접속 중 끊김에 쓰인다(호스트는 RemoteLeft).
         public event Action<string> Disconnected;
+        // 호스트만: 상대가 나갔다. 연결은 닫히지 않고 다음 접속을 기다린다.
+        public event Action<string> RemoteLeft;
         public event Action<byte[]> ReliableReceived;
         public event Action<byte[]> UnreliableReceived;
 
         public bool IsHost => isHost;
         public bool IsConnected => connected && !closed;
         public UdpTransport Transport => transport;
+        // 호스트만: 새 상대를 받을지. 판이 끝난 뒤에는 거절한다.
+        public bool AcceptingClients { get; set; } = true;
 
         // 왕복 시간 추정값(초). 아직 재지 못했으면 음수.
         public double SmoothedRtt => smoothedRtt;
@@ -128,7 +135,7 @@ namespace BurgerCoop.Network
             if (connected)
             {
                 SendHeartbeat(now);
-                if (now - lastReceiveTime > TimeoutSeconds) Close("CONNECTION LOST");
+                if (now - lastReceiveTime > TimeoutSeconds) LoseRemote("CONNECTION LOST");
             }
             else if (!isHost && now - startTime > ConnectTimeout)
             {
@@ -190,6 +197,11 @@ namespace BurgerCoop.Network
                 Refuse(stream, RejectReason.Full);
                 return;
             }
+            if (!AcceptingClients)
+            {
+                Refuse(stream, RejectReason.MatchOver);
+                return;
+            }
 
             tcp = stream;
             tcp.SimulatedDelayMs = transport.SimulatedDelayMs;
@@ -232,9 +244,10 @@ namespace BurgerCoop.Network
         private void ReceiveTcp(double now)
         {
             // 닫힘을 먼저 읽는다. 수신 스레드는 마지막 프레임을 큐에 넣은 뒤에 닫힘을 표시하므로 Bye를 놓치지 않는다.
+            // 호스트는 Bye를 받으면 연결을 내려놓으므로(tcp == null) 매번 확인한다.
             bool wasClosed = tcp.IsClosed;
-            while (!closed && tcp.TryReceive(out var frame)) HandleFrame(frame, now);
-            if (!closed && wasClosed) Close(connected ? "CONNECTION LOST" : "NO RESPONSE FROM HOST");
+            while (!closed && tcp != null && tcp.TryReceive(out var frame)) HandleFrame(frame, now);
+            if (!closed && tcp != null && wasClosed) LoseRemote(connected ? "CONNECTION LOST" : "NO RESPONSE FROM HOST");
         }
 
         private void HandleFrame(TcpStream.Frame frame, double now)
@@ -253,7 +266,7 @@ namespace BurgerCoop.Network
                     if (!isHost && !connected) Close(RejectText(frame.Payload));
                     break;
                 case TcpFrameKind.Bye:
-                    Close("OTHER PLAYER LEFT");
+                    LoseRemote("OTHER PLAYER LEFT");
                     break;
                 case TcpFrameKind.Ping:
                     tcp.Send(TcpFrameKind.Pong, frame.Payload);
@@ -306,8 +319,36 @@ namespace BurgerCoop.Network
 
         private static string RejectText(byte[] payload)
         {
-            bool full = payload.Length > 0 && payload[0] == (byte)RejectReason.Full;
-            return full ? "ROOM IS FULL" : "GAME VERSION DOES NOT MATCH";
+            var reason = payload.Length > 0 ? (RejectReason)payload[0] : RejectReason.VersionMismatch;
+            switch (reason)
+            {
+                case RejectReason.Full: return "ROOM IS FULL";
+                case RejectReason.MatchOver: return "MATCH ALREADY ENDED";
+                default: return "GAME VERSION DOES NOT MATCH";
+            }
+        }
+
+        // 상대와의 연결이 끊겼다. 호스트는 그 연결만 내려놓고 다음 접속을 기다리며, 클라이언트는 닫힌다.
+        private void LoseRemote(string reason)
+        {
+            if (isHost) DropRemote(reason);
+            else Close(reason);
+        }
+
+        // 연결 하나에 딸린 값을 모두 처음으로 돌린다. 토큰을 지우므로 나간 상대가 늦게 보낸 UDP 패킷은 버려진다.
+        private void DropRemote(string reason)
+        {
+            bool wasConnected = connected;
+            tcp?.Dispose();
+            tcp = null;
+            udpRemote = null;
+            token = 0;
+            connected = false;
+            hasUnreliable = false;
+            unreliableSend = 0;
+            unreliableReceived = 0;
+            smoothedRtt = -1.0;
+            if (wasConnected) RemoteLeft?.Invoke(reason);
         }
 
         private void Close(string reason)

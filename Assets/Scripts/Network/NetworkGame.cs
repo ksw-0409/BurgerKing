@@ -17,6 +17,10 @@ namespace BurgerCoop.Network
         // 왼쪽에서 시작하는 호스트가 Boy, 오른쪽에서 시작하는 클라이언트가 Girl이다.
         private const PlayerCharacter HostCharacter = PlayerCharacter.Boy;
         private const PlayerCharacter ClientCharacter = PlayerCharacter.Girl;
+        private const string RemoteLeftText = "PLAYER 2 LEFT - WAITING TO REJOIN";
+        private const string RemoteLeftAfterMatchText = "PLAYER 2 LEFT";
+        private const string RemoteRejoinedText = "PLAYER 2 REJOINED";
+        private const string RejoinedText = "REJOINED THE KITCHEN";
 
         [SerializeField] private PlayerAvatar localPlayer;
         [SerializeField] private GameObject playerPrefab;
@@ -34,6 +38,11 @@ namespace BurgerCoop.Network
         private bool snapshotDirty;
         private bool hostMatchStarted;
         private bool warnedUnstable;
+        // 호스트만: 상대가 지금 판에 들어와 있는지, 그리고 나갔다 들어올 때 되돌려 줄 상대의 상태
+        private bool clientPresent;
+        private readonly PlayerSlotRecord clientRecord = new PlayerSlotRecord();
+
+        private bool IsHost => session != null && session.Mode == SessionMode.Host;
 
         // 테스트에서 네트워크 상태를 확인할 때 쓴다.
         public RemotePlayerView Remote => remote;
@@ -71,6 +80,7 @@ namespace BurgerCoop.Network
         {
             peer = session.Peer;
             session.Disconnected += OnSessionDisconnected;
+            session.RemoteLeft += OnRemoteLeft;
             session.SetHandlers(OnReliableMessage, OnUnreliableMessage);
         }
 
@@ -82,9 +92,11 @@ namespace BurgerCoop.Network
                 Game.State.Served -= ForwardServed;
             }
             if (Game != null) Game.MatchEnded -= ForwardMatchEnd;
+            if (localPlayer != null) localPlayer.HeldChanged -= ReportHeld;
             if (session != null)
             {
                 session.Disconnected -= OnSessionDisconnected;
+                session.RemoteLeft -= OnRemoteLeft;
                 session.SetHandlers(null, null);
             }
         }
@@ -104,9 +116,69 @@ namespace BurgerCoop.Network
             SetCharacter(localPlayer, HostCharacter);
             BeginLocalPlay(hostStart);
             Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
-            SendSnapshot();
-            SendReliable(NetMessages.MatchStart());
+            session.MatchInProgress = true;   // 이제부터 상대가 나가도 판을 이어 간다
             SpawnRemote(clientStart, ClientCharacter);
+            clientRecord.SetPosition(clientStart.x, clientStart.y);
+            SendClientStart(clientStart, false);
+        }
+
+        // 스냅샷을 먼저 보내고 시작 상태를 보낸다. 남은 시간, 위치, 손의 물건은 호스트가 기억한 값이다.
+        private void SendClientStart(Vector2 position, bool rejoin)
+        {
+            clientPresent = true;
+            Vector2 hostPosition = localPlayer.transform.position;
+            SendSnapshot();
+            SendReliable(NetMessages.MatchStart(new MatchStartMessage
+            {
+                TimeLeft = Game.TimeLeft,
+                X = position.x,
+                Y = position.y,
+                HostX = hostPosition.x,
+                HostY = hostPosition.y,
+                Held = clientRecord.Held,
+                Trail = clientRecord.Trail,
+                Rejoin = rejoin,
+            }));
+        }
+
+        // 판 도중 상대가 나갔다. 하던 미니게임은 진행도 없이 닫아 선점을 풀고, 손의 물건은 시작 직전 것으로 기억한다.
+        // 상대 캐릭터는 숨겨 충돌체도 함께 꺼지게 한다. 호스트는 계속 움직이고 상호작용한다.
+        private void OnRemoteLeft(string reason)
+        {
+            if (!clientPresent) return;
+            clientPresent = false;
+            warnedUnstable = false;
+
+            if (remote != null && remote.HasReceived)
+                clientRecord.SetPosition(remote.LastReceivedPosition.x, remote.LastReceivedPosition.y);
+            clientRecord.OnLeft();
+            Game.Rules.AbandonSessions(ClientPlayerId);
+            if (remote != null) remote.gameObject.SetActive(false);
+
+            Debug.Log($"[Network] 상대가 나갔습니다: {reason}", this);
+            Game.Notify(Game.MatchOver ? RemoteLeftAfterMatchText : RemoteLeftText);
+        }
+
+        // 나갔던 상대가 다시 들어와 게임 씬을 준비했다. 마지막 자리 근처의 빈자리에 기억한 물건을 들려 놓는다.
+        // 숨긴 상대 캐릭터는 자리 찾기에서 빠지므로, 겹침은 호스트 캐릭터와 벽만 본다.
+        private void ResumeClient()
+        {
+            if (clientPresent || Game.MatchOver) return;
+
+            Vector2 spot = SpawnPlacement.FindFree(new Vector2(clientRecord.X, clientRecord.Y), Game.Settings);
+            clientRecord.SetPosition(spot.x, spot.y);
+            SendClientStart(spot, true);
+
+            remote.gameObject.SetActive(true);
+            remote.ResetTo(spot, clientRecord.Held);
+            Game.Notify(RemoteRejoinedText);
+        }
+
+        // 클라이언트: 손의 물건이 바뀔 때마다 호스트에 알린다. 나갔다 들어올 때 호스트가 돌려준다.
+        private void ReportHeld(ItemStack held)
+        {
+            if (peer == null || !peer.IsConnected) return;
+            SendReliable(NetMessages.ClientHeld(held, localPlayer.HeldTrail));
         }
 
         // 2인 협동의 캐릭터는 역할(시작 위치)로 정해져 양쪽이 메시지 없이 같은 결과를 낸다.
@@ -144,7 +216,7 @@ namespace BurgerCoop.Network
         {
             if (peer == null) return;
 
-            FlushSnapshot();
+            if (peer.IsConnected) FlushSnapshot();
 
             if (peer.IsConnected && Game.MatchRunning)
             {
@@ -195,11 +267,13 @@ namespace BurgerCoop.Network
         // 응답이나 알림을 보내기 전에 부른다. 순서 보장 채널이므로 클라이언트는 항상 최신 상태를 먼저 받는다.
         private void FlushSnapshot()
         {
-            if (snapshotDirty) SendSnapshot();
+            if (snapshotDirty && peer != null && peer.IsConnected) SendSnapshot();
         }
 
+        // 호스트는 상대가 나가 있는 동안 보낼 곳이 없다. 다시 들어오면 전체 스냅샷부터 보내므로 버려도 된다.
         private void SendReliable(byte[] payload)
         {
+            if (peer == null || !peer.IsConnected) return;
             if (!peer.SendReliable(payload))
                 Debug.LogError($"[Network] 메시지가 너무 커서 보내지 못했습니다: {(NetMessageType)payload[0]} {payload.Length}B", this);
         }
@@ -226,7 +300,8 @@ namespace BurgerCoop.Network
             if (type != NetMessageType.PlayerState) return;
 
             var state = NetMessages.ReadPlayerState(reader);
-            if (remote == null || !state.IsFinite) return;
+            // 호스트는 다시 들어온 상대가 시작 상태를 받기 전까지 위치를 적용하지 않는다(나간 자리를 덮지 않게).
+            if (remote == null || !state.IsFinite || (IsHost && !clientPresent)) return;
             remote.Push(state.SentAt, new Vector2(state.X, state.Y), new Vector2(state.DirX, state.DirY), state.Activity, state.Held);
         });
 
@@ -260,12 +335,20 @@ namespace BurgerCoop.Network
             switch (type)
             {
                 case NetMessageType.ClientReady:
-                    StartHostMatch();
+                    if (hostMatchStarted) ResumeClient();
+                    else StartHostMatch();
+                    break;
+                case NetMessageType.ClientHeld:
+                    ItemStack reported = NetMessages.ReadStack(reader);
+                    clientRecord.SetHeld(reported, NetMessages.ReadTrail(reader));
                     break;
                 case NetMessageType.InteractRequest:
                     int requestId = reader.ReadInt32();
                     var station = (StationId)reader.ReadByte();
                     InteractOutcome outcome = Game.Rules.Interact(ClientPlayerId, station);
+                    // 응답이 닿기 전에 나가도 되돌릴 수 있게 호스트가 판정한 결과를 바로 기억한다.
+                    if (outcome.Accepted && outcome.SessionId != 0) clientRecord.OnSessionOpened(outcome.SessionId);
+                    if (outcome.Accepted && outcome.HasServe) clientRecord.SetHeld(ItemStack.Empty, null);
 
                     // 응답의 주문 번호를 클라이언트가 찾을 수 있도록 상태를 먼저 보낸다 (순서 보장 채널).
                     FlushSnapshot();
@@ -280,6 +363,7 @@ namespace BurgerCoop.Network
                     ItemOutcome itemOutcome = mode == ItemRequestMode.PutBack
                         ? Game.Rules.ReturnItem(held, trail)
                         : Game.Rules.UseSpot(spot, held, trail);
+                    if (itemOutcome.Accepted) clientRecord.SetHeld(itemOutcome.Held, itemOutcome.Trail);
 
                     // 칸 그림이 손의 물건과 같은 순간에 바뀌도록 상태를 먼저 보낸다.
                     FlushSnapshot();
@@ -289,14 +373,35 @@ namespace BurgerCoop.Network
                     int doneSession = reader.ReadInt32();
                     int stars = reader.ReadInt32();
                     int value = reader.ReadInt32();
+                    clientRecord.OnSessionClosed(doneSession);
                     SendNotice(Game.Rules.Complete(ClientPlayerId, doneSession, stars, value));
                     break;
                 case NetMessageType.MiniGameLeave:
                     int leaveSession = reader.ReadInt32();
                     int partial = reader.ReadInt32();
+                    clientRecord.OnSessionClosed(leaveSession);
                     SendNotice(Game.Rules.Leave(ClientPlayerId, leaveSession, partial));
                     break;
             }
+        }
+
+        // 클라이언트: 호스트가 정해 준 자리, 물건, 남은 시간으로 판에 들어간다. 판 도중 재접속도 같은 길이다.
+        private void StartClientMatch(MatchStartMessage start)
+        {
+            bool valid = start.IsFinite;
+            Vector2 position = valid ? new Vector2(start.X, start.Y) : clientStart;
+            Vector2 hostPosition = valid ? new Vector2(start.HostX, start.HostY) : hostStart;
+
+            clientCommands = new ClientCommands(peer);
+            session.MatchInProgress = true;
+            SetCharacter(localPlayer, ClientCharacter);
+            BeginLocalPlay(position);
+            localPlayer.SetHeld(start.Held, start.Trail);
+            localPlayer.HeldChanged += ReportHeld;
+            Game.StartMatch(clientCommands, false, valid ? start.TimeLeft : -1f);
+            // 키네마틱 상대가 엉뚱한 자리에 생겼다가 움직이며 내 캐릭터를 밀지 않도록 호스트의 실제 자리에 만든다.
+            SpawnRemote(hostPosition, HostCharacter);
+            if (start.Rejoin) Game.Notify(RejoinedText);
         }
 
         private void SendNotice(string text)
@@ -314,11 +419,7 @@ namespace BurgerCoop.Network
                     break;
                 case NetMessageType.MatchStart:
                     if (clientCommands != null) break;   // 한 연결에 한 판이다
-                    clientCommands = new ClientCommands(peer);
-                    SetCharacter(localPlayer, ClientCharacter);
-                    BeginLocalPlay(clientStart);
-                    Game.StartMatch(clientCommands, false);
-                    SpawnRemote(hostStart, HostCharacter);
+                    StartClientMatch(NetMessages.ReadMatchStart(reader));
                     break;
                 case NetMessageType.InteractResponse:
                     int requestId = reader.ReadInt32();

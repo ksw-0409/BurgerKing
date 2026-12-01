@@ -86,12 +86,13 @@ namespace BurgerCoop.Core
         }
 
         // 판을 시작한다. authority는 이 컴퓨터가 주방 상태의 원본을 갖는지다 (호스트, 혼자 하기).
-        public void StartMatch(IKitchenCommands commands, bool authority)
+        // startTimeLeft는 클라이언트가 판 도중에 들어올 때 호스트의 남은 시간이다. 음수면 처음부터 시작한다.
+        public void StartMatch(IKitchenCommands commands, bool authority, float startTimeLeft = -1f)
         {
             Commands = commands;
             isAuthority = authority;
             matchRunning = true;
-            timeLeft = settings.matchDurationSeconds;
+            timeLeft = startTimeLeft >= 0f ? Mathf.Min(startTimeLeft, settings.matchDurationSeconds) : settings.matchDurationSeconds;
 
             if (!authority) return;
             orderTimer = 0f;

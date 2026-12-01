@@ -451,5 +451,113 @@ namespace BurgerCoop.Tests
             Assert.AreEqual(host.Money, client.Money);
             Assert.AreEqual(host.DirtyPlates, client.DirtyPlates);
         }
+
+        // --- 플레이어가 나갔다 다시 들어오는 경우 ---
+
+        // 나간 플레이어의 쌓기는 선점이 풀리고 접시와 쌓기대가 돌아와, 남은 사람이 이어서 할 수 있어야 한다.
+        [Test]
+        public void AbandonReleasesStackClaimForOtherPlayer()
+        {
+            var state = NewState();
+            var rules = new KitchenRules(state);
+            AddOrder(state, 0);
+            TakeAndFinishBunPatty(rules);
+            int plates = state.CleanPlates;
+
+            Assert.IsTrue(rules.Interact(Client, StationId.Stack).Accepted);
+            Assert.AreEqual(1, rules.AbandonSessions(Client));
+
+            Assert.AreEqual(plates, state.CleanPlates);
+            Assert.IsTrue(state.TrayFull);
+            Assert.IsTrue(rules.Interact(Host, StationId.Stack).Accepted);
+        }
+
+        // 설거지통과 도마 점유가 풀리고, 번 선점도 풀려 같은 주문의 번을 다시 할 수 있어야 한다.
+        [Test]
+        public void AbandonFreesSinkBoardAndBunClaim()
+        {
+            var state = NewState();
+            var rules = new KitchenRules(state);
+            AddOrder(state, 0);
+
+            Assert.IsTrue(rules.Interact(Client, StationId.Dish).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Bun).Accepted);
+            Assert.IsFalse(rules.Interact(Host, StationId.Dish).Accepted);
+
+            Assert.AreEqual(2, rules.AbandonSessions(Client));
+            Assert.AreEqual(CarryItem.None, state.OutputOf(StationId.Dish));   // 진행도 없이 닫혀 닦은 접시가 생기지 않는다
+            Assert.IsTrue(rules.Interact(Host, StationId.Dish).Accepted);
+            Assert.IsTrue(rules.Interact(Host, StationId.Bun).Accepted);
+        }
+
+        // 다른 플레이어의 세션은 건드리지 않는다.
+        [Test]
+        public void AbandonKeepsOtherPlayersSessions()
+        {
+            var state = NewState();
+            var rules = new KitchenRules(state);
+            var sink = rules.Interact(Host, StationId.Dish);
+
+            Assert.AreEqual(0, rules.AbandonSessions(Client));
+            Assert.IsNotNull(rules.Complete(Host, sink.SessionId, 3, 2));
+        }
+
+        // 미니게임 중에 나가면 미니게임을 시작하기 직전에 들던 물건으로 돌아간다.
+        [Test]
+        public void RecordRestoresItemHeldBeforeMiniGame()
+        {
+            var record = new PlayerSlotRecord();
+            var trail = new[] { ItemSpot.Storage };
+            record.SetHeld(new ItemStack(CarryItem.Bun, 1), trail);
+            record.OnSessionOpened(7);
+            record.SetHeld(ItemStack.Empty, null);   // 미니게임이 열리며 번을 썼다
+
+            Assert.AreEqual(7, record.OnLeft());
+            Assert.AreEqual(CarryItem.Bun, record.Held.Item);
+            CollectionAssert.AreEqual(trail, record.Trail);
+            Assert.AreEqual(0, record.ActiveSessionId);
+        }
+
+        // 미니게임을 끝낸 뒤 나가면 지금 든 물건을 그대로 둔다.
+        [Test]
+        public void RecordKeepsCurrentItemAfterMiniGameClosed()
+        {
+            var record = new PlayerSlotRecord();
+            record.SetHeld(new ItemStack(CarryItem.DirtyPlate, 3), null);
+            record.OnSessionOpened(4);
+            record.SetHeld(ItemStack.Empty, null);
+            record.OnSessionClosed(4);
+            record.SetHeld(new ItemStack(CarryItem.CleanPlate, 3), new[] { ItemSpot.DishOutput });
+
+            Assert.AreEqual(0, record.OnLeft());
+            Assert.AreEqual(CarryItem.CleanPlate, record.Held.Item);
+            Assert.AreEqual(3, record.Held.Count);
+        }
+
+        [Test]
+        public void MatchStartRoundTrip()
+        {
+            var sent = new MatchStartMessage
+            {
+                TimeLeft = 42.5f, X = 1.5f, Y = -2f, HostX = -4f, HostY = 0.25f,
+                Held = new ItemStack(CarryItem.DirtyPlate, 2),
+                Trail = new[] { ItemSpot.PlateReturn },
+                Rejoin = true,
+            };
+            byte[] packet = NetMessages.MatchStart(sent);
+
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(packet)))
+            {
+                Assert.AreEqual(NetMessageType.MatchStart, (NetMessageType)r.ReadByte());
+                var got = NetMessages.ReadMatchStart(r);
+                Assert.AreEqual(sent.TimeLeft, got.TimeLeft);
+                Assert.AreEqual(sent.X, got.X);
+                Assert.AreEqual(sent.HostY, got.HostY);
+                Assert.AreEqual(sent.Held.Item, got.Held.Item);
+                Assert.AreEqual(sent.Held.Count, got.Held.Count);
+                CollectionAssert.AreEqual(sent.Trail, got.Trail);
+                Assert.IsTrue(got.Rejoin);
+            }
+        }
     }
 }

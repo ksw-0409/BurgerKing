@@ -27,6 +27,12 @@ namespace BurgerCoop.Tests
             foreach (var item in KitchenState.TrayItems) state.TryPlaceOnTray(item);
         }
 
+        // 가짜 호스트의 시작 상태: 처음부터, 기본 시작 자리, 빈손
+        private static readonly MatchStartMessage FakeStart = new MatchStartMessage
+        {
+            TimeLeft = -1f, X = 4f, Y = 0f, HostX = -4f, HostY = 0f, Held = ItemStack.Empty, Trail = ItemTrail.Empty,
+        };
+
         private static GameManager Game => GameManager.Instance;
         private static double Now => EditorApplication.timeSinceStartup;
         private static bool MatchRunning => Game != null && Game.MatchRunning;
@@ -247,9 +253,10 @@ namespace BurgerCoop.Tests
             Debug.Log($"{Tag}remote pos={net.Remote.transform.position:F2} sentX={x:F2} body={net.Remote.GetComponent<Rigidbody2D>().bodyType} collider={net.Remote.GetComponent<Collider2D>().enabled}");
 
             peer.Dispose();
-            Debug.Log(Tag + "client left, waiting for lobby");
+            Debug.Log(Tag + "client left (Bye)");
             yield return Wait(1.0);
-            Debug.Log(Tag + "after Bye lobby status: " + LobbyStatus());
+            // 호스트는 메뉴로 나가지 않고 판을 이어 가야 한다.
+            Debug.Log($"{Tag}after Bye: match={MatchRunning} lobby={(Lobby() != null)} remoteShown={net.Remote.gameObject.activeSelf} (expected True False False)");
             Debug.Log(Tag + "HOST TEST DONE");
         }
 
@@ -287,14 +294,71 @@ namespace BurgerCoop.Tests
             yield return Wait(1.0, () => peer.Update(Now));
             Debug.Log($"{Tag}walked into remote: local x={body.position.x:F2} (expected about 3.20)");
 
+            // 번을 들고 번 미니게임을 연 상태로 사라진다. 다시 들어오면 번을 든 채 그 자리 근처에 놓여야 한다.
+            int sessionId = 0;
+            peer.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    if ((NetMessageType)r.ReadByte() != NetMessageType.InteractResponse) return;
+                    r.ReadInt32();
+                    sessionId = NetMessages.ReadInteractOutcome(r).SessionId;
+                }
+            };
+            peer.SendReliable(NetMessages.ClientHeld(new ItemStack(CarryItem.Bun, 1), new[] { ItemSpot.Storage }));
+            peer.SendReliable(NetMessages.InteractRequest(1, StationId.Bun));
+            yield return Wait(0.5, () => peer.Update(Now));
+            peer.SendReliable(NetMessages.ClientHeld(ItemStack.Empty, null));   // 미니게임이 열리며 번을 썼다
+            yield return Wait(0.5, () => peer.Update(Now));
+            Debug.Log($"{Tag}client bun session={sessionId} hostBunFree={KitchenRules.UnavailableReason(Game.State, StationId.Bun) == null}");
+
             // 말없이 사라짐: Bye 없이 UDP를 닫고 더 이상 갱신하지 않는다. TCP 하트비트가 끊겨 5초 뒤 끊김이 되어야 한다.
             // (TCP 소켓까지 닫으면 운영체제가 바로 알려 주므로 시간 초과 경로를 확인할 수 없다.)
+            var net = UnityEngine.Object.FindFirstObjectByType<NetworkGame>();
+            string leftText = null;
+            Action<string> watch = text => { if (text.Contains("LEFT")) leftText = text; };
+            Game.Message += watch;
             transport.Dispose();
             double lost = Now;
-            while (Now - lost < 8.0 && !(Lobby() != null && Lobby().activeSelf)) yield return null;
-            yield return null;
-            Debug.Log($"{Tag}lobby back after {Now - lost:F1}s status={LobbyStatus()} match={MatchRunning}");
+            while (Now - lost < 8.0 && leftText == null) yield return null;
+            Debug.Log($"{Tag}host noticed after {Now - lost:F1}s text={leftText} match={MatchRunning} lobby={(Lobby() != null)} remoteShown={net.Remote.gameObject.activeSelf}");
             peer.Dispose();
+
+            // 호스트는 혼자서도 상호작용할 수 있고, 풀린 번 선점을 다시 잡을 수 있어야 한다.
+            InteractOutcome hostBun = default;
+            Game.Commands.Interact(StationId.Bun, o => hostBun = o);
+            Debug.Log($"{Tag}host bun after client left: accepted={hostBun.Accepted} reason={hostBun.Reason}");
+            if (hostBun.SessionId != 0) Game.Commands.SubmitLeave(hostBun.SessionId, 0);
+
+            // 같은 방에 다시 접속한다. 시작 상태에 번과 마지막 자리, 남은 시간이 실려 와야 한다.
+            string rejoinedText = null;
+            Action<string> watchRejoin = text => { if (text.Contains("REJOINED")) rejoinedText = text; };
+            Game.Message += watchRejoin;
+            bool gotStart = false;
+            MatchStartMessage start = default;
+            var again = NetPeer.Client(new UdpTransport(0), ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            again.Connected += () => again.SendReliable(NetMessages.ClientReady());
+            again.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    if ((NetMessageType)r.ReadByte() != NetMessageType.MatchStart) return;
+                    start = NetMessages.ReadMatchStart(r);
+                    gotStart = true;
+                }
+            };
+            double rejoinDeadline = Now + StepTimeout;
+            while (!gotStart && Now < rejoinDeadline)
+            {
+                again.Update(Now);
+                yield return null;
+            }
+            yield return Wait(0.3, () => again.Update(Now));
+            Debug.Log($"{Tag}rejoin: got={gotStart} rejoin={start.Rejoin} held={start.Held.Item}x{start.Held.Count} pos=({start.X:F2},{start.Y:F2}) timeLeft={start.TimeLeft:F1} hostTime={Game.TimeLeft:F1} notify={rejoinedText} remoteShown={net.Remote.gameObject.activeSelf}");
+            Game.Message -= watch;
+            Game.Message -= watchRejoin;
+            again.Dispose();
+            yield return ToLobby();
 
             // 혼자 하기: 소켓 없이 호스트 명령으로 바로 시작해야 한다.
             PressMenu("SinglePlayerButton");
@@ -365,9 +429,11 @@ namespace BurgerCoop.Tests
 
             peer.Dispose();
             yield return Wait(1.0);
-            Debug.Log($"{Tag}after leaving: status={LobbyStatus()} match={MatchRunning}");
+            // 판 도중 상대가 나가면 호스트는 판을 이어 간다.
+            Debug.Log($"{Tag}after leaving: lobby={(Lobby() != null)} match={MatchRunning} (expected False True)");
 
-            // 호스트가 게임 씬을 불러오는 중에 상대가 나가도 메뉴로 돌아와야 한다.
+            // 호스트가 게임 씬을 불러오는 중에(판 시작 전) 상대가 나가면 메뉴로 돌아와야 한다.
+            yield return ToLobby();
             Press("HostButton");
             var canceled = NetPeer.Client(new UdpTransport(0), ContentHash, hostAddress);
             canceled.Update(Now);
@@ -412,7 +478,7 @@ namespace BurgerCoop.Tests
                     {
                         state.TryAddOrder(Game.ResolveRecipe(0), out _);
                         peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
-                        peer.SendReliable(NetMessages.MatchStart());
+                        peer.SendReliable(NetMessages.MatchStart(FakeStart));
                         return;
                     }
                     if (type != NetMessageType.InteractRequest) return;
@@ -506,7 +572,7 @@ namespace BurgerCoop.Tests
                     {
                         state.TryAddOrder(Game.ResolveRecipe(0), out _);
                         sendSnapshot();
-                        peer.SendReliable(NetMessages.MatchStart());
+                        peer.SendReliable(NetMessages.MatchStart(FakeStart));
                     }
                     else if (type == NetMessageType.InteractRequest)
                     {
