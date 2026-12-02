@@ -37,7 +37,7 @@ namespace BurgerCoop.Kitchen
             for (int i = 0; i < items.Length; i++)
             {
                 var position = new Vector3(left + i * iconSpacing, iconHeight, 0f);
-                iconViews[i] = new SpotIcon(transform, $"TrayIcon_{items[i]}", position, iconSize, IconSortingOrder);
+                iconViews[i] = new SpotIcon(transform, $"TrayIcon_{items[i]}", position, iconSize, IconSortingOrder, icons);
             }
         }
 
@@ -64,7 +64,7 @@ namespace BurgerCoop.Kitchen
             for (int i = 0; i < items.Length; i++)
             {
                 Sprite sprite = icons != null ? icons.SpriteOf(items[i]) : null;
-                iconViews[i].Show(sprite, Game.State.TrayHas(items[i]) ? 1f : missingAlpha);
+                iconViews[i].Show(sprite, Game.State.TrayHas(items[i]) ? 1f : missingAlpha, icons != null ? icons.ScaleOf(items[i]) : 1f);
             }
         }
 

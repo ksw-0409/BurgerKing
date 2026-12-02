@@ -32,7 +32,7 @@ namespace BurgerCoop.Kitchen
         private ItemSpot Spot => plate == CarryItem.DirtyPlate ? ItemSpot.DirtyPlatePass : ItemSpot.CleanPlatePass;
 
         private void Awake() =>
-            iconView = new StackedIcon(transform, "PassPlate", Vector3.up * iconHeight, iconSize, IconSortingOrder, maxVisible, stackStep);
+            iconView = new StackedIcon(transform, "PassPlate", Vector3.up * iconHeight, iconSize, IconSortingOrder, maxVisible, stackStep, icons);
 
         private void Start()
         {
@@ -48,7 +48,7 @@ namespace BurgerCoop.Kitchen
 
         private void Update() => iconView.Tick(highlighted, highlightScale, highlightSpeed);
 
-        private void Refresh() => iconView.Show(icons != null ? icons.SpriteOf(plate) : null, Count);
+        private void Refresh() => iconView.Show(icons != null ? icons.SpriteOf(plate) : null, Count, 1f, icons != null ? icons.ScaleOf(plate) : 1f);
 
         public void SetHighlighted(bool on) => highlighted = on;
 

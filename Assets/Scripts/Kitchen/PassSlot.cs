@@ -31,7 +31,7 @@ namespace BurgerCoop.Kitchen
         private ItemSpot Spot => (ItemSpot)((int)ItemSpot.Pass0 + slot);
 
         private void Awake() =>
-            iconView = new StackedIcon(transform, "PassItemIcon", Vector3.up * iconHeight, iconSize, IconSortingOrder);
+            iconView = new StackedIcon(transform, "PassItemIcon", Vector3.up * iconHeight, iconSize, IconSortingOrder, icons: icons);
 
         private void Start()
         {
@@ -50,7 +50,7 @@ namespace BurgerCoop.Kitchen
         private void Refresh()
         {
             ItemStack stack = Stack;
-            iconView.Show(stack.IsEmpty || icons == null ? null : icons.SpriteOf(stack.Item), stack.Count);
+            iconView.Show(stack.IsEmpty || icons == null ? null : icons.SpriteOf(stack.Item), stack.Count, 1f, icons != null ? icons.ScaleOf(stack.Item) : 1f);
         }
 
         public void SetHighlighted(bool on) => highlighted = on;

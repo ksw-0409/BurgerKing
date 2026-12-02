@@ -26,12 +26,15 @@ namespace BurgerCoop.Kitchen
 
         private PlayerAvatar avatar;
         private SpriteRenderer[] layers;   // 0번이 맨 아래 장
+        private SpriteRim[] rims;          // 층마다 하나. 외곽선 설정이 없으면 null
 
         private void Awake()
         {
             avatar = GetComponent<PlayerAvatar>();
 
             layers = new SpriteRenderer[Mathf.Max(maxStacked, 1)];
+            bool withRim = icons != null && icons.HasRim;
+            rims = new SpriteRim[layers.Length];
             for (int i = 0; i < layers.Length; i++)
             {
                 var go = new GameObject("HeldItemIcon_" + i);
@@ -39,6 +42,7 @@ namespace BurgerCoop.Kitchen
                 go.transform.localPosition = Vector3.up * (height + stackStep * i);
                 layers[i] = go.AddComponent<SpriteRenderer>();
                 layers[i].sortingOrder = SortingOrder + i;   // 위에 쌓인 장이 앞에 보인다
+                if (withRim) rims[i] = new SpriteRim(layers[i], icons);
             }
 
             avatar.HeldChanged += Show;
@@ -54,21 +58,28 @@ namespace BurgerCoop.Kitchen
         private void Show(ItemStack held)
         {
             int visible = held.IsEmpty ? 0 : Mathf.Clamp(held.Count, 1, layers.Length);
-            Sprite found = held.IsEmpty || icons == null ? null : icons.SpriteOf(held.Item);
+            Sprite found = held.IsEmpty || icons == null ? null : icons.HeldSpriteOf(held.Item);
             Sprite sprite = found != null ? found : Circle();
 
             // 스프라이트 크기가 제각각이어도 화면에서는 같은 크기로 보이게 맞춘다
             float largest = Mathf.Max(sprite.bounds.size.x, sprite.bounds.size.y);
-            Vector3 scale = Vector3.one * (size / Mathf.Max(largest, 0.0001f));
+            float itemScale = found != null ? icons.ScaleOf(held.Item) : 1f;
+            Vector3 scale = Vector3.one * (size * itemScale / Mathf.Max(largest, 0.0001f));
 
             for (int i = 0; i < layers.Length; i++)
             {
                 var layer = layers[i];
+                // 대신 그리는 동그라미에는 외곽선을 두르지 않는다
                 layer.enabled = i < visible;
-                if (!layer.enabled) continue;
-                layer.sprite = sprite;
-                layer.color = found != null ? Color.white : fallbackColor;
-                layer.transform.localScale = scale;
+                if (layer.enabled)
+                {
+                    layer.sprite = sprite;
+                    layer.color = found != null ? Color.white : fallbackColor;
+                    layer.transform.localScale = scale;
+                }
+                if (rims[i] == null) continue;
+                if (found != null) rims[i].Sync();
+                else rims[i].Hide();
             }
         }
 

@@ -40,7 +40,7 @@ namespace BurgerCoop.Kitchen
             iconRoot = new GameObject("OutputRoot").transform;
             iconRoot.SetParent(transform, false);
             iconRoot.localPosition = offset;
-            iconView = new StackedIcon(iconRoot, "OutputIcon", Vector3.zero, iconSize, IconSortingOrder);
+            iconView = new StackedIcon(iconRoot, "OutputIcon", Vector3.zero, iconSize, IconSortingOrder, icons: icons);
         }
 
         private void Start()
@@ -64,7 +64,7 @@ namespace BurgerCoop.Kitchen
         private void Refresh()
         {
             ItemStack stack = Stack;
-            iconView.Show(stack.IsEmpty || icons == null ? null : icons.SpriteOf(stack.Item), stack.Count);
+            iconView.Show(stack.IsEmpty || icons == null ? null : icons.SpriteOf(stack.Item), stack.Count, 1f, icons != null ? icons.ScaleOf(stack.Item) : 1f);
         }
 
         public void SetHighlighted(bool on) => highlighted = on;

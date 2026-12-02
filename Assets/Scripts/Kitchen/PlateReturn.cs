@@ -31,7 +31,7 @@ namespace BurgerCoop.Kitchen
         private int Count => Game.State.DirtyPlates;
 
         private void Awake() =>
-            iconView = new StackedIcon(transform, "ReturnPlate", Vector3.up * iconHeight, iconSize, IconSortingOrder, maxVisible, stackStep);
+            iconView = new StackedIcon(transform, "ReturnPlate", Vector3.up * iconHeight, iconSize, IconSortingOrder, maxVisible, stackStep, icons);
 
         private void Start()
         {
@@ -47,7 +47,7 @@ namespace BurgerCoop.Kitchen
 
         private void Update() => iconView.Tick(highlighted, highlightScale, highlightSpeed);
 
-        private void Refresh() => iconView.Show(icons != null ? icons.SpriteOf(CarryItem.DirtyPlate) : null, Count);
+        private void Refresh() => iconView.Show(icons != null ? icons.SpriteOf(CarryItem.DirtyPlate) : null, Count, 1f, icons != null ? icons.ScaleOf(CarryItem.DirtyPlate) : 1f);
 
         public void SetHighlighted(bool on) => highlighted = on;
 

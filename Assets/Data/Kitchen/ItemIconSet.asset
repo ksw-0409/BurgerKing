@@ -14,20 +14,41 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Kitchen.ItemIconSet
   entries:
   - item: 1
-    sprite: {fileID: 21300000, guid: 2733212f4c26ebc4080a121ba01d6956, type: 3}
+    sprite: {fileID: -1802252162, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: -361273959, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1
   - item: 2
-    sprite: {fileID: 21300000, guid: 218f5f0cf8ef13440af3f4671a20150f, type: 3}
+    sprite: {fileID: -1763715216, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: -109772893, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1
   - item: 3
     sprite: {fileID: 21300000, guid: 7e2a9f59ff6b4cf4ea387a221dab0756, type: 3}
+    heldSprite: {fileID: 0}
+    scale: 1
   - item: 4
-    sprite: {fileID: 21300000, guid: 1d08d4c7fb7fee8408d643c291fa36cc, type: 3}
+    sprite: {fileID: 55380032, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: 1891326995, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1
   - item: 5
     sprite: {fileID: 21300000, guid: b58e1da8f4515084f8d501c81809e4ec, type: 3}
+    heldSprite: {fileID: 0}
+    scale: 1
   - item: 6
-    sprite: {fileID: 21300000, guid: 36f712dd4f6bf16439f550d76bdc3c75, type: 3}
+    sprite: {fileID: -425041853, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: 1049282425, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1
   - item: 7
-    sprite: {fileID: 21300000, guid: 8d1d57029d1360d4f96435e82ada30d8, type: 3}
+    sprite: {fileID: 1493435771, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: -159747821, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1.5
   - item: 8
-    sprite: {fileID: 21300000, guid: 47e993e68d7d9c24f9a2d50168f6eb9b, type: 3}
+    sprite: {fileID: -915561474, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: -1335946965, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1.5
   - item: 9
-    sprite: {fileID: 21300000, guid: 6e4ee1ee6591b6641a2da97d657cf5a6, type: 3}
+    sprite: {fileID: -220307620, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    heldSprite: {fileID: 870567731, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
+    scale: 1.5
+  rimMaterial: {fileID: 2100000, guid: 5531f3f57305d1841bae8a841fedb420, type: 2}
+  rimColor: {r: 1, g: 0.9, b: 0.2, a: 1}
+  rimWidth: 0.03

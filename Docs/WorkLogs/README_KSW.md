@@ -1189,3 +1189,115 @@
 - 설거지 도중에 나가면 닦던 접시도 전부 더러운 접시로 돌아간다(미니게임 직전 물건 기준).
 - 연결이 말없이 끊긴 경우 호스트는 5초가 지나야 나간 것으로 본다. 그 전에 다시 접속하면 `ROOM IS FULL`이다.
 - 빈자리 찾기는 충돌체만 본다. 벽 너머 맵 밖이 비어 있으면 그쪽을 고를 수 있다. 안쪽 고리부터 보므로 보통은 가까운 바닥이 먼저 잡힌다.
+
+## 2026-12-02 주방 타일을 새 아트로 교체 (사용자 요청)
+
+### 구현
+- `Assets/Art/BackGround/`에 새로 들어온 `tile_xxx 1.png` 12장의 import 설정을 기존 타일과 맞췄다(.meta 수정, guid 유지). PPU 100 -> 32, Filter Bilinear -> Point, 압축 끔, 스프라이트 피벗 Center -> BottomLeft.
+- `KitchenTilemapBuilder.SpriteByCode`: 배치(`Layout`)는 그대로 두고 sink1, sink2, grill, stack, sauce, pass, plates, tomato, beef, bun, lettuce, cheese를 " 1" 그림으로 바꿨다. cut, serve, plates_return, trashbin, 벽, 바닥은 새 그림이 없어 그대로 둔다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`를 새로 만들었다. `Tiles/`에 `tile_xxx 1.asset` 11개가 생겼다(beef는 배치에 없어 만들어지지 않는다).
+
+### 확인
+- 컴파일 오류와 빌더 오류, 경고 없음. 플레이 확인은 하지 않았다.
+
+### 알려진 한계
+- 이전 그림과 이전 Tile 에셋(`tile_grill.asset` 등)은 쓰이지 않지만 그대로 남아 있다.
+- 같이 들어온 `tile_cut.png`, `tile_pass_2.png`, `tiles_ingredient.png`는 쓰임이 정해지지 않아 이번에 쓰지 않았다.
+
+## 2026-12-02 물건 아이콘: 들 때는 사이드뷰, 놓인 자리는 탑다운 (사용자 요청)
+
+### 구현
+- `ItemIconSet`: 항목에 `heldSprite`(사이드뷰)를 추가하고 `HeldSpriteOf`를 만들었다. 기존 `sprite`는 놓인 모습(탑다운)으로 쓴다. `heldSprite`가 비어 있으면 `sprite`를 쓴다.
+- `HeldItemIcon`은 `HeldSpriteOf`를 쓴다. 선반 쪽(`PassSlot`, `PlatePass`, `PlateReturn`, `StationOutput`, `StackTray`)은 그대로 `SpriteOf`를 쓴다.
+- 새 에디터 도구 `Kitchen/Editor/ItemIconArtSetup.cs`(`Tools/Kitchen/Setup Item Icons`)를 만들었다. 하는 일:
+  - `Art/Icons/Icon_HandlingFood2.png`를 32px 칸으로 나누고, 칸마다 그림 부분만 감싸게 잘라 이름을 붙인다(bun_top, bun_side 등). PPU 32, Point 필터, 압축 끔.
+  - `ItemIconSet`에 연결한다.
+  - `Main.unity`의 Storage_Bun, Storage_Meat 아이콘을 탑다운으로 바꾼다.
+- 연결: Bun, Meat, CutBun, CookedPatty, Burger(접시에 담긴 그림), CleanPlate, DirtyPlate. 야채(Veggie, ChoppedVeggie)와 야채 창고는 예전 그림 그대로다.
+- 야채, 도마, 쟁반 칸도 이름을 붙여 잘라 두었지만 아직 쓰지 않는다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 도구를 실행한 뒤 물건별 놓인 모습과 들고 있는 모습, 창고 아이콘 이름이 맞는지 확인했다. 플레이 확인은 하지 않았다.
+
+### 알려진 한계
+- HUD의 접시 수 표시(`PlateStockView`)와 미니게임 그림은 예전 아이콘을 그대로 쓴다.
+- 아이콘은 그림의 큰 변 기준으로 크기를 맞춘다. 납작한 사이드뷰(접시 등)는 높이가 낮아 보일 수 있다.
+
+## 2026-12-02 치즈 재료대를 야채로 변경 (사용자 요청)
+
+### 구현
+- `KitchenTilemapBuilder.Layout`: 왼쪽 벽 7번째 줄의 치즈 칸(`e`)을 양상추 칸(`l`)으로 바꿨다. 이 칸은 Storage_Veggie_2 자리다. 이제 야채 창고 두 칸이 같은 그림을 쓴다. `Tools/Kitchen/Build Tilemap`을 다시 실행했다.
+- 코드 `e`(tile_cheese 1)의 매핑은 남겨 두었지만 배치에서는 쓰지 않는다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 다시 만든 맵에서 그 칸이 `tile_lettuce 1`인 것을 확인했다.
+
+## 2026-12-02 접시와 버거 아이콘 1.5배 (사용자 요청)
+
+### 구현
+- `ItemIconSet`: 항목에 `scale`(크기 배율)과 `ScaleOf`를 추가했다. 0은 1로 본다. 이 필드가 생기기 전 항목은 0으로 저장되어 있기 때문이다.
+- `ItemIconSet.asset`: Burger, CleanPlate, DirtyPlate는 1.5, 나머지는 1이다.
+- `SpotIcon.Show`, `StackedIcon.Show`에 `sizeScale` 인자를 추가했다. 들고 있을 때(`HeldItemIcon`)와 놓인 자리(`PassSlot`, `PlatePass`, `PlateReturn`, `StationOutput`, `StackTray`) 모두 배율을 적용한다.
+
+### 확인
+- 컴파일 오류와 경고 없음. `ScaleOf` 값을 확인했다. 플레이 확인은 하지 않았다.
+
+### 알려진 한계
+- 쌓기대(`StackTray`)에서 커진 깨끗한 접시 아이콘이 옆 재료 아이콘과 겹칠 수 있다.
+- 접시를 여러 장 쌓을 때 장 사이 간격(stackStep)은 그대로다.
+
+## 2026-12-02 재료 창고: 아이콘 대신 노란 테두리 (사용자 요청)
+
+### 구현
+- 새 파일 `Kitchen/PulsingOutline.cs`: `DestinationOutline`에 있던 깜빡이는 사각 테두리 그리기를 일반 클래스로 옮겼다. `DestinationOutline`은 이 클래스를 쓰고, 직렬화 필드와 판단 로직은 그대로다.
+- `ItemStorage`: 창고 위 물건 아이콘(`icon` 등)을 없앴다. `PlayerInteractor.SetSpotTarget`이 `SetHighlighted(true)`를 부르면 창고 타일에 노란 테두리를 깜빡인다. 그때는 내가 쓸 수 있는 창고이거나, 같은 물건을 꺼내는 다른 칸(야채 2칸)이다. 색과 크기는 Inspector 값(`outline*`, `pulseSpeed`, `minAlpha`)이다. 무엇을 집는지는 기존 HUD 문구(TAKE ...)가 알려 준다.
+- `ItemIconArtSetup`: 창고 아이콘 연결 부분을 지웠다.
+- `Main.unity`를 다시 저장해 창고의 예전 아이콘 값을 정리했다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 창고 4곳에 테두리 값이 들어갔고, `DestinationOutline` 10개가 그대로인 것을 확인했다. 플레이 확인은 하지 않았다.
+
+## 2026-12-02 물건 아이콘에 노란 외곽선 (사용자 요청)
+
+### 구현
+- 새 파일 `Kitchen/SpriteRim.cs`: 아이콘과 같은 그림을 단색으로 칠한 사본 8장을 사방으로 조금 밀어 본체 뒤(같은 층, z를 조금 뒤)에 그린다.
+  - 아이콘 스프라이트가 그림 부분만 감싸게 잘려 있어, 셰이더 방식은 가장자리가 잘린다. 그래서 이 방식을 썼다.
+  - 두께는 월드 단위로 맞춘다. 본체 크기로 나누므로 그림 크기, 커지는 효과, 물건별 배율과 상관없이 같은 두께다.
+- 새 에셋 `Art/Materials/IconRim.mat`: 내장 `GUI/Text Shader`를 쓴다. 텍스처 알파에 색을 곱해 그림 모양대로 단색으로 칠한다.
+- `ItemIconSet`: 외곽선 설정 `rimMaterial`, `rimColor`(노랑), `rimWidth`(0.03)와 `HasRim`을 추가했다.
+- `SpotIcon`, `StackedIcon`: 생성자에 선택 인자 `icons`를 추가했다. 아래 자리들이 생성할 때 이 값을 넘긴다: `PassSlot`, `PlatePass`, `PlateReturn`, `StationOutput`, `StackTray`.
+- `HeldItemIcon`: 층마다 외곽선을 둔다. 그림이 없어 대신 그리는 동그라미에는 두르지 않는다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 머티리얼 셰이더와 `HasRim`을 확인했다. 플레이 확인은 하지 않았다.
+
+### 알려진 한계
+- 반투명 아이콘(쌓기대에 아직 없는 재료)은 외곽선 사본이 겹치는 곳이 더 진하게 보이고, 본체 너머로 외곽선이 비칠 수 있다.
+- 미니게임 UI, HUD 접시 수 표시는 대상이 아니다.
+
+## 2026-12-02 반투명 아이콘은 외곽선 없음 (사용자 요청)
+
+### 구현
+- `SpriteRim.Sync`: 본체 알파가 1(`OpaqueAlpha` 0.999 이상)일 때만 외곽선을 켠다. 외곽선 색은 본체 알파를 곱하지 않고 `rimColor` 그대로 쓴다.
+- 쌓기대에 아직 없는 재료(반투명)에는 외곽선이 없다. 재료가 놓이면 `StackTray.Refresh`가 `Sync`를 불러 외곽선이 생긴다. 직전 작업의 "알려진 한계"(반투명 아이콘의 외곽선이 진하게 겹침)가 해소됐다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 플레이 확인은 하지 않았다.
+
+## 2026-12-02 HUD 접시 수 아이콘을 새 도트로 (사용자 요청)
+
+### 구현
+- `Main.unity`의 `PlateStock`(`PlateStockView`)에서 `plateSprite`를 예전 `icon_plate.png`에서 새 시트의 `plate_top`으로 바꿨다. 선반 위 깨끗한 접시와 같은 그림이다. 코드는 고치지 않았다.
+
+### 확인
+- 지정된 스프라이트 이름을 확인했고, 콘솔 오류는 없다. 화면 확인은 하지 않았다.
+- HUD는 UI Image라 노란 외곽선이 붙지 않는다.
+
+## 2026-12-02 접시 반환구 타일 교체 (사용자 요청)
+
+### 구현
+- `KitchenTilemapBuilder.SpriteByCode`의 `r`(접시 반환구)을 `tile_plates_return`에서 `tile_plates 1`로 바꿨다. 예전 타일은 그림에 접시가 있어 위에 뜨는 더러운 접시 아이콘과 겹쳐 보였다. 새 타일은 위가 빈 민트 체크로, 가운데 접시 전달대와 같은 그림이다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`를 갱신했다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 반환구 칸(위에서 7번째 줄 오른쪽 끝)이 `tile_plates 1`인 것을 확인했다. 화면 확인은 하지 않았다.
