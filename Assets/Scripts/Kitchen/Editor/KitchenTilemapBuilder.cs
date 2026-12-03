@@ -25,9 +25,11 @@ namespace BurgerCoop.Kitchen.EditorTools
         private const string FloorSprite = "floor";
         private const string WallSprite = "tile_wall_basic";
 
-        // 화면 위에서 아래 순서. 기획 예시는 9줄이고, 16:9를 채우려고 바닥 2줄을 k=8, 9에 추가했다.
+        // 화면 위에서 아래 순서. 기획 예시는 9줄이고, 16:9를 채우려고 바닥 줄을 추가했다.
+        // 맨 윗줄은 빈 벽 줄이다. 조리대가 화면 위 끝에 붙으면 그 위에 뜨는 아이콘이 잘리기 때문이다.
         private static readonly string[] Layout =
         {
+            "WWWWWWWWWWWWWWWWWWW",
             "WcWCCWSsWWWWWGGWTTW",
             "W........W........A",
             "W........p........A",
@@ -36,7 +38,6 @@ namespace BurgerCoop.Kitchen.EditorTools
             "l........d........V",
             "l........W........W",   // 야채 창고 2칸 모두 양상추 그림 (치즈 재료는 없다)
             "W........W........r",
-            "W........W........W",
             "x.................W",
             "WWWWWWWWWWWWWWWWWWW",
         };
@@ -71,25 +72,25 @@ namespace BurgerCoop.Kitchen.EditorTools
         // 여러 칸짜리 조리대는 가운데에 둔다. 상호작용 거리를 스테이션 위치에서 재기 때문이다.
         private static readonly Dictionary<string, Vector2> StationPositions = new Dictionary<string, Vector2>
         {
-            { "Station_Prep", new Vector2(-5.5f, 4.875f) },
-            { "Station_Dish", new Vector2(-2.5f, 4.875f) },
-            { "Station_Bun", new Vector2(-8f, 4.875f) },
-            { "Station_Patty", new Vector2(4.5f, 4.875f) },
-            { "Station_Stack", new Vector2(7.5f, 4.875f) },
-            { "Station_Serve", new Vector2(9f, 0.375f) },
-            // 왼쪽 벽 창고 칸 중심 (위에서부터 3~6번 줄). 타일 그림과 상관없이 아이콘으로 무엇을 꺼내는지 보여준다
-            { "Storage_Meat", new Vector2(-9f, 1.875f) },
-            { "Storage_Bun", new Vector2(-9f, 0.875f) },
-            { "Storage_Veggie_1", new Vector2(-9f, -0.125f) },
-            { "Storage_Veggie_2", new Vector2(-9f, -1.125f) },
+            { "Station_Prep", new Vector2(-5.5f, 3.875f) },
+            { "Station_Dish", new Vector2(-2.5f, 3.875f) },
+            { "Station_Bun", new Vector2(-8f, 3.875f) },
+            { "Station_Patty", new Vector2(4.5f, 3.875f) },
+            { "Station_Stack", new Vector2(7.5f, 3.875f) },
+            { "Station_Serve", new Vector2(9f, -0.625f) },
+            // 왼쪽 벽 창고 칸 중심 (위에서부터 4~7번 줄). 타일 그림과 상관없이 아이콘으로 무엇을 꺼내는지 보여준다
+            { "Storage_Meat", new Vector2(-9f, 0.875f) },
+            { "Storage_Bun", new Vector2(-9f, -0.125f) },
+            { "Storage_Veggie_1", new Vector2(-9f, -1.125f) },
+            { "Storage_Veggie_2", new Vector2(-9f, -2.125f) },
             // 가운데 기둥 전달대 두 칸(p, i 칸 중심)과 쌓기대(쌓기 조리대 가운데)
-            { "Pass_0", new Vector2(0f, 2.875f) },
-            { "Pass_1", new Vector2(0f, 1.875f) },
-            { "StackTray", new Vector2(7.5f, 4.875f) },
-            { "PlateReturn", new Vector2(9f, -2.125f) },
+            { "Pass_0", new Vector2(0f, 1.875f) },
+            { "Pass_1", new Vector2(0f, 0.875f) },
+            { "StackTray", new Vector2(7.5f, 3.875f) },
+            { "PlateReturn", new Vector2(9f, -3.125f) },
             // 재료 전달대 아래 접시 전달대 (n: 깨끗한 접시, d: 더러운 접시)
-            { "PlatePass_Clean", new Vector2(0f, 0.875f) },
-            { "PlatePass_Dirty", new Vector2(0f, -0.125f) },
+            { "PlatePass_Clean", new Vector2(0f, -0.125f) },
+            { "PlatePass_Dirty", new Vector2(0f, -1.125f) },
         };
 
         // 원래 위치(0, 0)는 가운데 기둥 안이다.
