@@ -33,7 +33,7 @@ namespace BurgerCoop.Kitchen.EditorTools
             "WcWCCWSsWWWWWGGWTTW",
             "W........W........A",
             "W........p........A",
-            "t........i........W",
+            "b........i........W",
             "u........n........V",
             "l........d........V",
             "l........W........W",   // 야채 창고 2칸 모두 양상추 그림 (치즈 재료는 없다)

@@ -1354,3 +1354,22 @@
 
 ### 확인
 - 컴파일 오류 없음, 빌더 실행 후 `Station_Prep` y가 3.875이고 줄별 Tilemap 11개가 생성된 것을 확인했다. 플레이 확인은 하지 않았다.
+
+## 2026-12-03 고기 창고 타일 변경 (사용자 요청)
+
+### 구현
+- 고기 창고 칸(`Storage_Meat`, 왼쪽 벽 위에서 5번째 줄)이 `t`(`tile_tomato 1`)로 배치되어 토마토 그림이 나왔다. `KitchenTilemapBuilder.Layout`의 해당 칸을 `b`(`tile_beef 1`)로 바꿨다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`에 반영했다.
+
+### 확인
+- 컴파일 오류 없음, 해당 칸 Tilemap 타일이 `tile_beef 1`인 것을 확인했다. 플레이 확인은 하지 않았다.
+
+## 2026-12-03 주방 배경 음악 (사용자 요청)
+
+### 구현
+- `Main.unity` 루트에 `BGM` 오브젝트를 추가했다. AudioSource에 `Assets/Art/Kitchen Time Attack.mp3`를 넣고 loop, playOnAwake, 2D(spatialBlend 0)로 설정했다. 타일맵 빌더가 World 자식을 다시 만들기 때문에 World 밖 루트에 두었다.
+- 음량은 기존 `UserSettings.Volume`이 `AudioListener.volume`으로 전역 적용하므로 환경설정 슬라이더가 BGM에도 그대로 적용된다. 새 스크립트는 없다.
+- 긴 음악이라 mp3 임포트 Load Type을 Streaming으로 바꿨다.
+
+### 확인
+- 컴파일 오류 없음, 씬 저장과 AudioListener 1개를 확인했다. 실제 재생은 확인하지 않았다.
