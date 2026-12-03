@@ -31,7 +31,7 @@ namespace BurgerCoop.MiniGames
 
         public ReplayResult Replay(MiniGameLog log, VerifyContext context)
         {
-            if (!(log is PattyLog patty)) return ReplayResult.Invalid("WRONG LOG");
+            if (!(log is PattyLog patty)) return ReplayResult.Broken("WRONG LOG");
 
             int rounds = context.PattyRounds;
             if (rounds <= 0 || patty.PressTimes.Count != rounds) return ReplayResult.Invalid("WRONG ROUND COUNT");

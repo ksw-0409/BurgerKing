@@ -22,7 +22,7 @@ namespace BurgerCoop.MiniGames
 
         public ReplayResult Replay(MiniGameLog log, VerifyContext context)
         {
-            if (!(log is StackLog stack)) return ReplayResult.Invalid("WRONG LOG");
+            if (!(log is StackLog stack)) return ReplayResult.Broken("WRONG LOG");
             if (context.Recipe == null) return ReplayResult.Invalid("NO RECIPE");
 
             var recipe = new IngredientType[context.Recipe.Count];

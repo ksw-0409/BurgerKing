@@ -1332,3 +1332,29 @@
 - 시간 창 기본값(6초 + 2.5초/라운드)은 연출 길이로 어림한 값이다. 실제 플레이에서 `[Verify]` 로그의 overhead를 보고 보정해야 한다. 클라이언트가 크게 멈추면(프레임 시간 상한 0.33초를 넘는 정지) 정상 결과가 거부될 수 있다.
 - 손질에서 한 프레임에 칼질이 두 번 들어오면(아주 낮은 FPS) 간격 0으로 거부된다.
 - 설거지 결과가 거부되면 넣은 더러운 접시는 돌아오지 않는다. 쌓기 슬롯 사용 제한은 접속 해시에 없다. 봇처럼 실시간으로 기록을 만드는 공격, 들고 온 접시 수, 손 물건, 이동은 검증하지 않는다.
+
+## 2026-12-04 인게임 메시지 HUD (사용자 요청)
+
+계획: `Docs/superpowers/plans/2026-12-04-message-hud-plan.md`. 결정: 비정상 접근은 양쪽에 띄움, 결과창 위에도 띄움, 미니게임 오류 시연용 변조 모드는 추가하지 않음.
+
+### 구현
+- 새 파일 `Core/AlertKind.cs`: 알림 종류 `PlayerDisconnected`, `MiniGameError`, `AbnormalAccess`.
+- 새 파일 `Kitchen/AlertTexts.cs`: 종류별 한국어 문구.
+- `GameManager`: `AlertRaised` 이벤트와 `Alert(kind)`. 기존 `Notify`/`Message`(구독자 없음, 영어 개발용 문구)와 분리했다.
+- 새 파일 `Kitchen/MessageHud.cs`: 좌상단 검정 글자. 자체 Canvas(정렬 600, 결과창 500 위), 최대 3줄, 4초 유지 후 0.5초 동안 사라짐, 같은 종류가 다시 오면 시간만 다시 채움. 결과창의 어두운 배경에서도 읽히게 흰 외곽선(`useOutline`, 끌 수 있음). 플레이 중 컴포넌트 메뉴 `Test: Show All Alerts`로 모양 확인.
+- `Main.unity`: HUD Canvas 맨 끝에 `MessageHud` 오브젝트 추가.
+- 검증 분류: `VerifyFault`(None, Timing, BrokenLog, Tampered)를 `VerifyResult`/`ReplayResult`에 추가. `ReplayResult.Broken`은 `WRONG LOG`, `BROKEN LOG`에 쓴다. 시간 창 위반은 Timing, 기록 없음과 종류 불일치는 BrokenLog, 그 밖의 불가능한 값과 교정(Corrected)은 Tampered.
+- `CompletionReport.Alert`: Timing, BrokenLog -> `MiniGameError`, Tampered -> `AbnormalAccess`.
+- 네트워크: `NetMessageType.Alert = 13`(종류 byte 하나), `NetMessages.Alert`/`TryReadAlert`(모르는 값은 버림). `ProtocolVersion` 14 -> 15.
+- `NetworkGame`: 비호스트가 나가면 호스트에 연결 끊김 알림. 검증 결과 알림을 호스트에 띄우고 비호스트에 보냄. 호스트가 형식이 깨진 패킷을 받으면 양쪽에 비정상 접근 알림. 비호스트는 받은 알림을 띄움.
+- 테스트: `FaultSeparatesTimingBrokenLogAndTampering`, `AlertRoundTripsAndUnknownKindIsIgnored`, 규칙 테스트에 `report.Alert` 확인. `Tools/Network Test/Host Catches Tampered Results`에 양쪽 알림, 깨진 패킷, 나감 알림 로그를 추가했다.
+
+### 확인
+- Unity csproj와 같은 참조로 `dotnet build`: 게임과 에디터 어셈블리 오류 0개(경고 4개는 기존 `ItemIconSet`).
+- `MiniGameVerifierTests`, `KitchenRulesTests`를 Unity 밖에서 리플렉션으로 실행: 61개 통과, 1개 실패. 실패는 전부터 있던 `LastPlateGoesToFirstRequest` 문구 불일치다.
+- Unity 에디터 컴파일, 씬에서 HUD 모양, `Tools/Network Test` E2E, 2인 플레이는 확인하지 않았다. 새 스크립트의 .meta는 직접 만들었다(에디터가 아직 불러오지 않음).
+
+### 알려진 한계
+- `WRONG ROUND COUNT`, `WRONG CHOP COUNT`처럼 개수가 맞지 않는 기록은 형식 깨짐이 아니라 조작(Tampered)으로 분류된다.
+- 비호스트는 호스트가 보낸 깨진 패킷을 의심하지 않는다(로그만 남김).
+- 기존 영어 `Notify` 문구는 여전히 화면에 나오지 않는다.

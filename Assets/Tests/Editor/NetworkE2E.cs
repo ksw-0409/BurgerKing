@@ -504,6 +504,7 @@ namespace BurgerCoop.Tests
 
             var peer = NetPeer.Client(new UdpTransport(0), ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
             var notices = new List<string>();
+            var clientAlerts = new List<AlertKind>();
             InteractOutcome response = default;
             bool hasResponse = false;
             peer.ReliableReceived += payload =>
@@ -520,6 +521,9 @@ namespace BurgerCoop.Tests
                         case NetMessageType.Notify:
                             notices.Add(r.ReadString());
                             break;
+                        case NetMessageType.Alert:
+                            if (NetMessages.TryReadAlert(r, out AlertKind alert)) clientAlerts.Add(alert);
+                            break;
                     }
                 }
             };
@@ -527,6 +531,11 @@ namespace BurgerCoop.Tests
             peer.Connected += () => peer.SendReliable(NetMessages.ClientReady());
             yield return WaitForMatch(pump);
             yield return Wait(0.5, pump);
+
+            var hostAlerts = new List<AlertKind>();
+            Action<AlertKind> recordHostAlert = hostAlerts.Add;
+            Game.AlertRaised += recordHostAlert;
+            string Alerts() => $"host={Last(hostAlerts)} client={Last(clientAlerts)}";
 
             int requestId = 0;
             IEnumerator Request(StationId station)
@@ -552,6 +561,7 @@ namespace BurgerCoop.Tests
             peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, 0, HonestLogs.Bun(oneStar)));
             yield return Wait(1.0, pump);
             Debug.Log($"{Tag}inflated bun: notice='{LastNotice()}' hostBunStars={order.StarsOf(OrderStep.Bun)} (expected RESULT CORRECTED, 1)");
+            Debug.Log($"{Tag}inflated bun alerts: {Alerts()} (expected AbnormalAccess on both)");
 
             // 2) 패티를 받자마자, 실제로 흐른 시간보다 긴 플레이 기록을 보냄 -> 거부, 선점 해제
             yield return Request(StationId.Patty);
@@ -560,6 +570,7 @@ namespace BurgerCoop.Tests
             peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, 0, slow));
             yield return Wait(1.0, pump);
             Debug.Log($"{Tag}too fast patty: notice='{LastNotice()}' done={order.IsDone(OrderStep.Patty)} claimed={order.IsClaimed(OrderStep.Patty)} (expected RESULT REJECTED, False, False)");
+            Debug.Log($"{Tag}too fast patty alerts: {Alerts()} (expected MiniGameError on both)");
 
             // 3) 기록 없이 손질 결과만 보냄 -> 거부, 도마가 풀려 다시 쓸 수 있음
             yield return Request(StationId.Prep);
@@ -567,6 +578,7 @@ namespace BurgerCoop.Tests
             peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 0, 1, null));
             yield return Wait(1.0, pump);
             Debug.Log($"{Tag}prep without log: notice='{LastNotice()}' veggies={Game.State.OutputOf(StationId.Prep)} (expected RESULT REJECTED, None)");
+            Debug.Log($"{Tag}prep without log alerts: {Alerts()} (expected MiniGameError on both)");
 
             // 4) 정상 기록은 그대로 적용
             yield return Request(StationId.Prep);
@@ -575,11 +587,22 @@ namespace BurgerCoop.Tests
             peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 0, 1, prep));
             yield return Wait(1.0, pump);
             Debug.Log($"{Tag}honest prep: accepted={response.Accepted} notice='{LastNotice()}' veggies={Game.State.OutputOf(StationId.Prep)} (expected True, CHOPPED VEGGIES, ChoppedVeggie)");
+            int alertsBeforeMalformed = hostAlerts.Count;
 
+            // 5) 형식이 깨진 패킷 (요청 번호도 다 안 들어 있는 짧은 요청) -> 호스트가 비정상 접근으로 알림
+            peer.SendReliable(new[] { (byte)NetMessageType.ItemRequest, (byte)1 });
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}malformed packet alerts: {Alerts()} newHostAlerts={hostAlerts.Count - alertsBeforeMalformed} (expected AbnormalAccess on both, 1)");
+
+            // 6) 클라이언트가 나감 -> 호스트에 연결 끊김 알림
             peer.Dispose();
             yield return Wait(1.0);
+            Debug.Log($"{Tag}client left alert: host={Last(hostAlerts)} (expected PlayerDisconnected)");
+            Game.AlertRaised -= recordHostAlert;
             Debug.Log(Tag + "TAMPER TEST DONE");
         }
+
+        private static string Last(List<AlertKind> alerts) => alerts.Count > 0 ? alerts[alerts.Count - 1].ToString() : "(none)";
 
         // --- 클라이언트가 미니게임을 하는 중에 호스트가 말없이 사라지는 경우 ---
 

@@ -21,6 +21,7 @@ namespace BurgerCoop.Network
         ItemResponse = 10,      // 신뢰성: 호스트 -> 클라이언트
         MatchEnd = 11,          // 신뢰성: 호스트 -> 클라이언트. 제한 시간이 끝났다. 번 돈과 서빙한 버거 목록
         ClientHeld = 12,        // 신뢰성: 클라이언트 -> 호스트. 손의 물건과 자취. 나갔다 들어올 때 돌려주려고 호스트가 기록한다
+        Alert = 13,             // 신뢰성: 호스트 -> 클라이언트. 메시지 HUD에 띄울 알림 종류(AlertKind) 하나
     }
 
     public enum ItemRequestMode : byte
@@ -292,6 +293,15 @@ namespace BurgerCoop.Network
         }
 
         public static byte[] Notify(string text) => Build(NetMessageType.Notify, w => w.Write(text));
+
+        public static byte[] Alert(AlertKind kind) => Build(NetMessageType.Alert, w => w.Write((byte)kind));
+
+        // 모르는 값이면 false. 알림 하나 때문에 연결을 끊지 않고 그 알림만 버린다.
+        public static bool TryReadAlert(BinaryReader r, out AlertKind kind)
+        {
+            kind = (AlertKind)r.ReadByte();
+            return Enum.IsDefined(typeof(AlertKind), kind);
+        }
 
         // 버거 한 개에 6바이트(메뉴 번호, 별, 등급, 가격)라 신뢰성 패킷 하나(1200B)에 이 수까지 넉넉히 들어간다.
         // 3분에 이만큼 서빙할 일은 없지만, 넘으면 뒤쪽 기록만 빠지고 돈은 그대로 맞다.

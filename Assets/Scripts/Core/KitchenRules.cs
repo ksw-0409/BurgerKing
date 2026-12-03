@@ -71,6 +71,23 @@ namespace BurgerCoop.Core
 
         public bool IsFlagged => Verified && Check.Verdict != VerifyVerdict.Accepted;
 
+        // 양쪽 화면에 띄울 알림. 결과를 그대로 받았으면 null이다.
+        public AlertKind? Alert => Verified ? AlertOf(Check.Fault) : null;
+
+        private static AlertKind? AlertOf(VerifyFault fault)
+        {
+            switch (fault)
+            {
+                case VerifyFault.Timing:
+                case VerifyFault.BrokenLog:
+                    return AlertKind.MiniGameError;
+                case VerifyFault.Tampered:
+                    return AlertKind.AbnormalAccess;
+                default:
+                    return null;
+            }
+        }
+
         public static CompletionReport Plain(string text) => new CompletionReport { Text = text };
     }
 

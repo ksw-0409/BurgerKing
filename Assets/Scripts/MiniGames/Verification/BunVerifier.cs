@@ -24,7 +24,7 @@ namespace BurgerCoop.MiniGames
 
         public ReplayResult Replay(MiniGameLog log, VerifyContext context)
         {
-            if (!(log is BunLog bun)) return ReplayResult.Invalid("WRONG LOG");
+            if (!(log is BunLog bun)) return ReplayResult.Broken("WRONG LOG");
 
             float t = bun.PressTime;
             if (t == MiniGameLog.NoPress)

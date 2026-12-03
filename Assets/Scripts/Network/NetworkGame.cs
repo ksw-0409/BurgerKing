@@ -160,6 +160,7 @@ namespace BurgerCoop.Network
 
             Debug.Log($"[Network] 상대가 나갔습니다: {reason}", this);
             Game.Notify(Game.MatchOver ? RemoteLeftAfterMatchText : RemoteLeftText);
+            Game.Alert(AlertKind.PlayerDisconnected);
         }
 
         // 나갔던 상대가 다시 들어와 게임 씬을 준비했다. 마지막 자리 근처의 빈자리에 기억한 물건을 들려 놓는다.
@@ -341,6 +342,9 @@ namespace BurgerCoop.Network
             catch (Exception e) when (e is EndOfStreamException || e is IOException)
             {
                 Debug.LogWarning($"[Network] 잘못된 패킷을 버렸습니다: {e.Message}", this);
+                // 전송 계층이 패킷 손상을 걸러 주므로, 형식이 깨진 패킷은 상대가 만든 것이다.
+                // 판정 원본인 호스트만 의심하고, 비정상 접근은 양쪽에 알린다.
+                if (IsHost) RaiseAlert(AlertKind.AbnormalAccess);
             }
             catch (Exception e)
             {
@@ -424,7 +428,7 @@ namespace BurgerCoop.Network
             if (start.Rejoin) Game.Notify(RejoinedText);
         }
 
-        // 검증한 결과를 상대에게 알린다. 교정이나 거부는 시연 때 보이도록 호스트 화면에도 띄우고 로그를 남긴다.
+        // 검증한 결과를 상대에게 알린다. 교정이나 거부는 로그를 남기고 양쪽 메시지 HUD에 띄운다.
         private void SendVerified(CompletionReport report)
         {
             if (report.Verified)
@@ -434,6 +438,15 @@ namespace BurgerCoop.Network
             }
             if (report.IsFlagged) Game.Notify("PLAYER 2 " + report.Text);
             SendNotice(report.Text);
+
+            if (report.Alert is AlertKind alert) RaiseAlert(alert);
+        }
+
+        // 호스트: 메시지 HUD 알림을 내 화면에 띄우고 상대에게도 보낸다.
+        private void RaiseAlert(AlertKind kind)
+        {
+            Game.Alert(kind);
+            SendReliable(NetMessages.Alert(kind));
         }
 
         private void SendNotice(string text)
@@ -463,6 +476,9 @@ namespace BurgerCoop.Network
                     break;
                 case NetMessageType.Notify:
                     Game.Notify(reader.ReadString());
+                    break;
+                case NetMessageType.Alert:
+                    if (NetMessages.TryReadAlert(reader, out AlertKind alert)) Game.Alert(alert);
                     break;
                 case NetMessageType.MatchEnd:
                     session.MatchFinished = true;

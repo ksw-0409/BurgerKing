@@ -127,6 +127,33 @@ namespace BurgerCoop.Tests
             Assert.AreEqual(VerifyVerdict.Rejected, set.Verify(MiniGameType.Bun, HonestLogs.Prep(8, 0.1f), Context(3.0, 3)).Verdict);
         }
 
+        // --- 화면 알림 분류 ---
+
+        [Test]
+        public void FaultSeparatesTimingBrokenLogAndTampering()
+        {
+            var set = NewSet();
+            float t = HonestLogs.BunCenterTime(BunSpeed);
+            float oneStar = 0.35f / BunSpeed;
+
+            Assert.AreEqual(VerifyFault.None, set.Verify(MiniGameType.Bun, HonestLogs.Bun(t), Context(t + 2.0, 3)).Fault);
+            // 시간이 맞지 않음
+            Assert.AreEqual(VerifyFault.Timing, set.Verify(MiniGameType.Bun, HonestLogs.Bun(5f), Context(2.0, 3)).Fault);
+            Assert.AreEqual(VerifyFault.Timing,
+                set.Verify(MiniGameType.Bun, HonestLogs.Bun(t), Context(t + BaseOverhead + OverheadPerRound + 1.0, 3)).Fault);
+            // 기록이 없거나 깨짐
+            Assert.AreEqual(VerifyFault.BrokenLog, set.Verify(MiniGameType.Bun, null, Context(3.0, 3)).Fault);
+            Assert.AreEqual(VerifyFault.BrokenLog, set.Verify(MiniGameType.Bun, HonestLogs.Prep(8, 0.1f), Context(3.0, 3)).Fault);
+            var broken = HonestLogs.Dish(2, (25, 2600f));
+            broken.Distances.Add(1f);   // 프레임 수와 거리 수가 어긋남
+            Assert.AreEqual(VerifyFault.BrokenLog, set.Verify(MiniGameType.Dish, broken, Context(2.0, 0, 2)).Fault);
+            // 불가능한 값, 부풀린 주장
+            Assert.AreEqual(VerifyFault.Tampered, set.Verify(MiniGameType.Bun, HonestLogs.Bun(-0.5f), Context(3.0, 3)).Fault);
+            Assert.AreEqual(VerifyFault.Tampered,
+                set.Verify(MiniGameType.Prep, HonestLogs.Prep(ChopsPerServing, 0.01f), Context(3.0, 0, 1)).Fault);
+            Assert.AreEqual(VerifyFault.Tampered, set.Verify(MiniGameType.Bun, HonestLogs.Bun(oneStar), Context(oneStar + 2.0, 3)).Fault);
+        }
+
         // --- 패티 ---
 
         [Test]
@@ -320,6 +347,7 @@ namespace BurgerCoop.Tests
 
             Assert.AreEqual(VerifyVerdict.Corrected, report.Check.Verdict);
             StringAssert.StartsWith("RESULT CORRECTED", report.Text);
+            Assert.AreEqual(AlertKind.AbnormalAccess, report.Alert);
             Assert.AreEqual(1, order.StarsOf(OrderStep.Bun));
         }
 
@@ -337,6 +365,7 @@ namespace BurgerCoop.Tests
 
             Assert.AreEqual(VerifyVerdict.Rejected, report.Check.Verdict);
             StringAssert.StartsWith("RESULT REJECTED", report.Text);
+            Assert.AreEqual(AlertKind.MiniGameError, report.Alert, "시간이 맞지 않는 거부는 미니게임 오류로 알린다");
             Assert.IsFalse(order.IsDone(OrderStep.Bun));
             Assert.IsTrue(rules.Interact(Host, StationId.Bun).Accepted, "거부되면 선점이 풀려 다른 사람이 할 수 있어야 한다");
         }
@@ -356,6 +385,7 @@ namespace BurgerCoop.Tests
 
             var first = rules.CompleteVerified(Client, bun.SessionId, 3, 0, log);
             Assert.AreEqual(VerifyVerdict.Accepted, first.Check.Verdict, first.Detail);
+            Assert.IsNull(first.Alert);
             Assert.AreEqual(3, order.StarsOf(OrderStep.Bun));
             Assert.IsNull(rules.CompleteVerified(Client, bun.SessionId, 3, 0, log).Text, "두 번 보낸 결과는 무시한다");
         }
@@ -477,6 +507,22 @@ namespace BurgerCoop.Tests
                 r.ReadByte();
                 Assert.AreEqual(5, r.ReadInt32());
                 Assert.AreEqual(123456, NetMessages.ReadInteractOutcome(r).Seed);
+            }
+        }
+
+        [Test]
+        public void AlertRoundTripsAndUnknownKindIsIgnored()
+        {
+            using (var r = new BinaryReader(new MemoryStream(NetMessages.Alert(AlertKind.AbnormalAccess))))
+            {
+                Assert.AreEqual((byte)NetMessageType.Alert, r.ReadByte());
+                Assert.IsTrue(NetMessages.TryReadAlert(r, out AlertKind kind));
+                Assert.AreEqual(AlertKind.AbnormalAccess, kind);
+            }
+            using (var r = new BinaryReader(new MemoryStream(new byte[] { (byte)NetMessageType.Alert, 200 })))
+            {
+                r.ReadByte();
+                Assert.IsFalse(NetMessages.TryReadAlert(r, out _));
             }
         }
     }

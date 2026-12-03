@@ -23,8 +23,13 @@ namespace BurgerCoop.MiniGames
         public int Value;
         public float PlaySeconds;   // 기록이 말하는 플레이 시간
         public int Rounds;          // 연출 시간 여유를 라운드 수만큼 준다
+        public VerifyFault Fault;   // Valid가 아닐 때 그 까닭의 종류
 
-        public static ReplayResult Invalid(string error) => new ReplayResult { Error = error };
+        // 기록은 읽히지만 값이 불가능하다 (정상 클라이언트는 만들 수 없다)
+        public static ReplayResult Invalid(string error) => new ReplayResult { Error = error, Fault = VerifyFault.Tampered };
+
+        // 기록의 종류나 형식이 맞지 않는다
+        public static ReplayResult Broken(string error) => new ReplayResult { Error = error, Fault = VerifyFault.BrokenLog };
 
         public static ReplayResult Ok(int stars, int value, float playSeconds, int rounds = 1) => new ReplayResult
         {
@@ -45,9 +50,19 @@ namespace BurgerCoop.MiniGames
         Rejected = 2,    // 불가능한 기록. 결과를 적용하지 않는다
     }
 
+    // 결과를 그대로 받지 않은 까닭의 종류. 화면 알림(미니게임 오류, 비정상 접근)을 고르는 데 쓴다.
+    public enum VerifyFault
+    {
+        None = 0,
+        Timing = 1,      // 시간 창 위반
+        BrokenLog = 2,   // 기록이 없거나, 종류가 다르거나, 형식이 깨졌다
+        Tampered = 3,    // 값이 불가능한 기록이거나, 주장이 재현 결과와 다르다
+    }
+
     public struct VerifyResult
     {
         public VerifyVerdict Verdict;
+        public VerifyFault Fault;
         public int Stars;
         public int Value;
         public string Reason;

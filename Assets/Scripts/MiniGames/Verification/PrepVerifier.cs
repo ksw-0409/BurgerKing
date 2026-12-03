@@ -16,7 +16,7 @@ namespace BurgerCoop.MiniGames
 
         public ReplayResult Replay(MiniGameLog log, VerifyContext context)
         {
-            if (!(log is PrepLog prep)) return ReplayResult.Invalid("WRONG LOG");
+            if (!(log is PrepLog prep)) return ReplayResult.Broken("WRONG LOG");
             if (prep.PressTimes.Count != pressesPerServing) return ReplayResult.Invalid("WRONG CHOP COUNT");
 
             float last = 0f;

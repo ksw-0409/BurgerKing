@@ -45,20 +45,22 @@ namespace BurgerCoop.MiniGames
         // 기록 형식, 재현, 시간 창을 차례로 본다. 통과하면 호스트가 계산한 값을 주장과 비교한다.
         public VerifyResult Verify(MiniGameType type, MiniGameLog log, VerifyContext context)
         {
-            if (log == null) return Reject("NO INPUT LOG", context);
+            if (log == null) return Reject("NO INPUT LOG", VerifyFault.BrokenLog, context);
             if (log.Type != type || !verifiers.TryGetValue(type, out IMiniGameVerifier verifier))
-                return Reject("WRONG LOG TYPE", context);
+                return Reject("WRONG LOG TYPE", VerifyFault.BrokenLog, context);
 
             ReplayResult replay = verifier.Replay(log, context);
-            if (!replay.Valid) return Reject(replay.Error, context);
+            if (!replay.Valid) return Reject(replay.Error, replay.Fault, context);
 
             string late = window.Check(context.Elapsed, replay.PlaySeconds, replay.Rounds);
-            if (late != null) return Reject(late, context, replay.PlaySeconds);
+            if (late != null) return Reject(late, VerifyFault.Timing, context, replay.PlaySeconds);
 
             bool same = replay.Stars == context.ClaimedStars && replay.Value == context.ClaimedValue;
             return new VerifyResult
             {
                 Verdict = same ? VerifyVerdict.Accepted : VerifyVerdict.Corrected,
+                // 정상 클라이언트는 같은 Logic으로 계산하므로 주장이 다르면 조작으로 본다
+                Fault = same ? VerifyFault.None : VerifyFault.Tampered,
                 Stars = replay.Stars,
                 Value = replay.Value,
                 Reason = same ? null : "CLAIM DIFFERS FROM REPLAY",
@@ -67,9 +69,10 @@ namespace BurgerCoop.MiniGames
             };
         }
 
-        private static VerifyResult Reject(string reason, VerifyContext context, float play = 0f) => new VerifyResult
+        private static VerifyResult Reject(string reason, VerifyFault fault, VerifyContext context, float play = 0f) => new VerifyResult
         {
             Verdict = VerifyVerdict.Rejected,
+            Fault = fault,
             Reason = reason,
             PlaySeconds = play,
             Elapsed = context.Elapsed,

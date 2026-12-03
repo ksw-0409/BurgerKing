@@ -51,6 +51,11 @@ namespace BurgerCoop.Core
         public event Action<string> Message;
         public void Notify(string text) => Message?.Invoke(text);
 
+        // 연결 끊김, 미니게임 오류, 비정상 접근 같은 시스템 알림 (MessageHud가 구독).
+        // Notify의 개발용 영어 문구와 섞이지 않도록 따로 둔다.
+        public event Action<AlertKind> AlertRaised;
+        public void Alert(AlertKind kind) => AlertRaised?.Invoke(kind);
+
         // 미니게임 옆에 띄울 주문서가 바뀌었다 (null이면 닫기). 옆 주문서 패널이 구독
         public event Action<Order, SideOrderStyle> SideOrderChanged;
         public void SetSideOrder(Order order, SideOrderStyle style = SideOrderStyle.Label) => SideOrderChanged?.Invoke(order, style);

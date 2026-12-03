@@ -25,10 +25,10 @@ namespace BurgerCoop.MiniGames
 
         public ReplayResult Replay(MiniGameLog log, VerifyContext context)
         {
-            if (!(log is DishLog dish)) return ReplayResult.Invalid("WRONG LOG");
+            if (!(log is DishLog dish)) return ReplayResult.Broken("WRONG LOG");
             if (dish.Plates <= 0 || dish.Plates > maxPlates) return ReplayResult.Invalid("PLATE COUNT OUT OF RANGE");
             if (!VerifyMath.IsFinite(dish.PlaySeconds) || dish.PlaySeconds < 0f) return ReplayResult.Invalid("BAD PLAY TIME");
-            if (dish.Frames.Count != dish.Distances.Count) return ReplayResult.Invalid("BROKEN LOG");
+            if (dish.Frames.Count != dish.Distances.Count) return ReplayResult.Broken("BROKEN LOG");
             if ((dish.Frames.Count - 1) * DishLog.BucketSeconds > dish.PlaySeconds + TimeEpsilon)
                 return ReplayResult.Invalid("SCRUBBED AFTER PLAY TIME");
 
