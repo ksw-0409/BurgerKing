@@ -1,3 +1,4 @@
+using BurgerCoop.Core;
 using BurgerCoop.MiniGames;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -69,8 +70,26 @@ namespace BurgerCoop.Kitchen
         [Tooltip("미니게임이 끝난 뒤 이 시간 동안은 새 상호작용을 받지 않는다")]
         [Min(0f)] public float interactCooldown = 0.25f;
 
+        [Header("미니게임 최소 소요 시간 (부정 결과 검증, 초)")]
+        [Tooltip("미니게임을 연 뒤 이보다 빨리 온 결과는 버린다. 사람이 낼 수 없는 속도만 걸러내도록 짧게 둔다. 0이면 검사하지 않는다")]
+        [Min(0f)] public float minBunSeconds = 0.1f;
+        [Min(0f)] public float minPattySeconds = 0.5f;
+        [Min(0f)] public float minStackSeconds = 0.5f;
+        [Min(0f)] public float minPrepSeconds = 0.2f;
+        [Tooltip("설거지는 닦은 접시 한 장마다 이만큼")]
+        [Min(0f)] public float minDishSecondsPerPlate = 0.1f;
+
         public MatchGradeRules ToMatchGrades() =>
             new MatchGradeRules(minGoldForS, minGoldForA, minGoldForB, minGoldForC);
+
+        public MiniGameLimits ToMiniGameLimits() => new MiniGameLimits
+        {
+            BunSeconds = minBunSeconds,
+            PattySeconds = minPattySeconds,
+            StackSeconds = minStackSeconds,
+            PrepSeconds = minPrepSeconds,
+            DishSecondsPerPlate = minDishSecondsPerPlate,
+        };
 
         public PricingRules ToPricing() =>
             new PricingRules(basePrice, pricePerStar, minStarsForS, minStarsForA, minStarsForB, minStarsForC);

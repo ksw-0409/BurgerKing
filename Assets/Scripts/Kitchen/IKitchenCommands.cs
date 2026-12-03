@@ -26,17 +26,20 @@ namespace BurgerCoop.Kitchen
 
         private readonly KitchenRules rules;
         private readonly Action<string> notify;
+        private readonly Func<ItemStack> heldOf;
 
         public bool HasPendingRequest => false;
 
-        public HostCommands(KitchenRules rules, Action<string> notify)
+        // heldOf: 이 컴퓨터 플레이어의 손. 호스트 자신은 믿을 수 있으므로 화면의 손을 그대로 쓴다.
+        public HostCommands(KitchenRules rules, Action<string> notify, Func<ItemStack> heldOf)
         {
             this.rules = rules;
             this.notify = notify;
+            this.heldOf = heldOf;
         }
 
         public void Interact(StationId station, Action<InteractOutcome> onResponse) =>
-            onResponse(rules.Interact(HostPlayerId, station));
+            onResponse(rules.Interact(HostPlayerId, station, heldOf()));
 
         public void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
             onResponse(rules.UseSpot(spot, held, trail));

@@ -78,7 +78,9 @@ namespace BurgerCoop.Core
 
             State = new KitchenState(settings.startCleanPlates, settings.ToPricing(),
                                      settings.passSlotCount, settings.maxActiveOrders);
-            Rules = new KitchenRules(State, settings.minPattyStars);
+            Rules = new KitchenRules(State, settings.minPattyStars, settings.ToMiniGameLimits(), () => Time.unscaledTimeAsDouble);
+            Rules.ResultRejected += (playerId, station, reason) =>
+                Debug.LogWarning($"[Rules] 플레이어 {playerId}의 {station} 결과를 버렸습니다: {reason}", this);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
             orderTimer = 0f;
 

@@ -18,6 +18,10 @@ namespace BurgerCoop.Tests
         private static KitchenState NewState(int plates = 4) =>
             new KitchenState(plates, PricingRules.Default);
 
+        // 그 장소에 필요한 재료를 든 손 (설거지는 접시 수를 정할 수 있다)
+        private static ItemStack Hand(StationId station, int count = 1) =>
+            new ItemStack(KitchenRules.RequiredItem(station), count);
+
         private static void AddOrder(KitchenState state, int recipe) =>
             Assert.IsTrue(state.TryAddOrder(Recipe(recipe), out _));
 
@@ -31,10 +35,10 @@ namespace BurgerCoop.Tests
         private static void TakeAndFinishBunPatty(KitchenRules rules)
         {
             FillTray(rules);
-            var bun = rules.Interact(Host, StationId.Bun);
+            var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
             rules.Complete(Host, bun.SessionId, 3, 0);
             rules.UseSpot(ItemSpot.BunOutput, CarryItem.None);     // 조리대 위 결과물을 집어 간다
-            var patty = rules.Interact(Host, StationId.Patty);
+            var patty = rules.Interact(Host, StationId.Patty, Hand(StationId.Patty));
             rules.Complete(Host, patty.SessionId, 2, 0);
             rules.UseSpot(ItemSpot.PattyOutput, CarryItem.None);
         }
@@ -47,12 +51,12 @@ namespace BurgerCoop.Tests
             AddOrder(state, 0);
 
             TakeAndFinishBunPatty(rules);
-            var stack = rules.Interact(Client, StationId.Stack);
+            var stack = rules.Interact(Client, StationId.Stack, Hand(StationId.Stack));
             Assert.IsTrue(stack.Accepted);
             Assert.AreEqual(3, state.CleanPlates);
             rules.Complete(Client, stack.SessionId, 3, 0);
 
-            var serve = rules.Interact(Client, StationId.Serve);
+            var serve = rules.Interact(Client, StationId.Serve, Hand(StationId.Serve));
             Assert.IsTrue(serve.Accepted);
             Assert.IsTrue(serve.HasServe);
             Assert.AreEqual(8, serve.Serve.TotalStars);
@@ -67,8 +71,8 @@ namespace BurgerCoop.Tests
             var rules = new KitchenRules(state);
             AddOrder(state, 0);
 
-            Assert.IsTrue(rules.Interact(Host, StationId.Bun).Accepted);
-            Assert.IsFalse(rules.Interact(Client, StationId.Bun).Accepted);
+            Assert.IsTrue(rules.Interact(Host, StationId.Bun, Hand(StationId.Bun)).Accepted);
+            Assert.IsFalse(rules.Interact(Client, StationId.Bun, Hand(StationId.Bun)).Accepted);
         }
 
         [Test]
@@ -81,8 +85,8 @@ namespace BurgerCoop.Tests
             TakeAndFinishBunPatty(rules);
             TakeAndFinishBunPatty(rules);
 
-            Assert.IsTrue(rules.Interact(Host, StationId.Stack).Accepted);
-            var late = rules.Interact(Client, StationId.Stack);
+            Assert.IsTrue(rules.Interact(Host, StationId.Stack, Hand(StationId.Stack)).Accepted);
+            var late = rules.Interact(Client, StationId.Stack, Hand(StationId.Stack));
             Assert.IsFalse(late.Accepted);
             Assert.AreEqual("NO CLEAN PLATE - WASH DISHES", late.Reason);
         }
@@ -93,13 +97,13 @@ namespace BurgerCoop.Tests
             var state = NewState();
             var rules = new KitchenRules(state);
 
-            var first = rules.Interact(Host, StationId.Prep);
+            var first = rules.Interact(Host, StationId.Prep, Hand(StationId.Prep));
             Assert.IsTrue(first.Accepted);
             Assert.AreEqual(1, first.Amount);
-            Assert.AreEqual("CUTTING BOARD IN USE", rules.Interact(Client, StationId.Prep).Reason);
+            Assert.AreEqual("CUTTING BOARD IN USE", rules.Interact(Client, StationId.Prep, Hand(StationId.Prep)).Reason);
 
             rules.Leave(Host, first.SessionId, 0);
-            Assert.IsTrue(rules.Interact(Client, StationId.Prep).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Prep, Hand(StationId.Prep)).Accepted);
         }
 
         [Test]
@@ -108,7 +112,7 @@ namespace BurgerCoop.Tests
             var state = NewState();
             var rules = new KitchenRules(state);
             AddOrder(state, 0);
-            var bun = rules.Interact(Host, StationId.Bun);
+            var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
 
             Assert.IsNull(rules.Complete(Client, bun.SessionId, 3, 0));
             Assert.IsFalse(state.Orders[0].IsDone(OrderStep.Bun));
@@ -121,17 +125,144 @@ namespace BurgerCoop.Tests
             Assert.AreEqual(3, state.Orders[0].StarsOf(OrderStep.Bun));
         }
 
+        // 범위 밖의 별은 부정 결과로 보고 버린다. 선점이 풀려 다시 할 수 있어야 한다.
         [Test]
-        public void OutOfRangeResultsAreClamped()
+        public void OutOfRangeStarsAreRejected()
+        {
+            var state = NewState();
+            var rules = new KitchenRules(state);
+            string rejected = null;
+            rules.ResultRejected += (player, station, reason) => rejected = reason;
+            AddOrder(state, 0);
+
+            foreach (int stars in new[] { 99, -1 })
+            {
+                var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
+                Assert.IsTrue(bun.Accepted);
+                Assert.AreEqual(KitchenRules.ResultRejectedText, rules.Complete(Host, bun.SessionId, stars, 0));
+                Assert.IsNotNull(rejected);
+                Assert.IsFalse(state.Orders[0].IsDone(OrderStep.Bun));
+                Assert.AreEqual(CarryItem.None, state.OutputOf(StationId.Bun));
+            }
+        }
+
+        // 필요한 재료를 들고 있지 않으면 호스트가 미니게임을 열지 않는다 (클라이언트 화면 검사를 건너뛴 경우).
+        [Test]
+        public void MiniGameNeedsTheRightItemInHand()
         {
             var state = NewState();
             var rules = new KitchenRules(state);
             AddOrder(state, 0);
-            var bun = rules.Interact(Host, StationId.Bun);
 
-            rules.Complete(Host, bun.SessionId, 99, 0);
+            Assert.IsFalse(rules.Interact(Client, StationId.Bun, ItemStack.Empty).Accepted);
+            Assert.IsFalse(rules.Interact(Client, StationId.Bun, Hand(StationId.Patty)).Accepted);
+            Assert.IsFalse(rules.Interact(Client, StationId.Patty, ItemStack.Empty).Accepted);
+            Assert.IsFalse(rules.Interact(Client, StationId.Prep, ItemStack.Empty).Accepted);
+            Assert.IsFalse(rules.Interact(Client, StationId.Dish, ItemStack.Empty).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Bun, Hand(StationId.Bun)).Accepted);
+        }
 
+        // 닦은 접시 수는 클라이언트가 보낸 값이 아니라 들고 온 접시 수다.
+        [Test]
+        public void WashCountComesFromPlatesBroughtIn()
+        {
+            var state = NewState(0);
+            var rules = new KitchenRules(state);
+
+            var sink = rules.Interact(Client, StationId.Dish, Hand(StationId.Dish, 3));
+            Assert.AreEqual(3, sink.Amount);
+            rules.Complete(Client, sink.SessionId, 3, 64);
+            Assert.AreEqual(new ItemStack(CarryItem.CleanPlate, 3), state.OutputStack(StationId.Dish));
+        }
+
+        // 도중에 나갈 때 들고 온 수보다 많이 닦았다고 하면 하나도 인정하지 않고 접시를 손에 돌려준다.
+        [Test]
+        public void LeaveCannotWashMoreThanBroughtIn()
+        {
+            var state = NewState(0);
+            var rules = new KitchenRules(state);
+
+            var sink = rules.Interact(Client, StationId.Dish, Hand(StationId.Dish, 2));
+            rules.Leave(Client, sink.SessionId, 50, out ItemStack returned);
+            Assert.AreEqual(CarryItem.None, state.OutputOf(StationId.Dish));
+            Assert.AreEqual(new ItemStack(CarryItem.DirtyPlate, 2), returned);
+
+            sink = rules.Interact(Client, StationId.Dish, Hand(StationId.Dish, 3));
+            rules.Leave(Client, sink.SessionId, 1, out returned);
+            Assert.AreEqual(new ItemStack(CarryItem.CleanPlate, 1), state.OutputStack(StationId.Dish));
+            Assert.AreEqual(new ItemStack(CarryItem.DirtyPlate, 2), returned);
+        }
+
+        // 최소 시간보다 빨리 온 결과는 버린다. 시간이 지난 뒤의 결과는 받는다.
+        [Test]
+        public void TooFastResultIsRejected()
+        {
+            var state = NewState();
+            double now = 0;
+            var limits = new MiniGameLimits { BunSeconds = 0.5f };
+            var rules = new KitchenRules(state, 2, limits, () => now);
+            AddOrder(state, 0);
+
+            var bun = rules.Interact(Client, StationId.Bun, Hand(StationId.Bun));
+            now = 0.1;
+            Assert.AreEqual(KitchenRules.ResultRejectedText, rules.Complete(Client, bun.SessionId, 3, 0));
+            Assert.IsFalse(state.Orders[0].IsDone(OrderStep.Bun));
+
+            bun = rules.Interact(Client, StationId.Bun, Hand(StationId.Bun));
+            now = 1.0;
+            Assert.AreNotEqual(KitchenRules.ResultRejectedText, rules.Complete(Client, bun.SessionId, 3, 0));
             Assert.AreEqual(3, state.Orders[0].StarsOf(OrderStep.Bun));
+        }
+
+        // 클라이언트가 알려 온 손은 창고에서 꺼내거나 비우는 변화만 받는다.
+        [Test]
+        public void RecordAcceptsOnlyStorageChanges()
+        {
+            var record = new PlayerSlotRecord();
+
+            Assert.IsFalse(record.TryApplyReported(new ItemStack(CarryItem.Burger, 1)));
+            Assert.IsFalse(record.TryApplyReported(new ItemStack(CarryItem.CleanPlate, 5)));
+            Assert.IsFalse(record.TryApplyReported(new ItemStack(CarryItem.Bun, 2)));
+            Assert.IsTrue(record.Held.IsEmpty);
+
+            Assert.IsTrue(record.TryApplyReported(new ItemStack(CarryItem.Bun, 1)));
+            Assert.AreEqual(CarryItem.Bun, record.Held.Item);
+            Assert.IsFalse(record.TryApplyReported(new ItemStack(CarryItem.Meat, 1)));   // 든 채로 다른 재료는 못 꺼낸다
+            Assert.IsTrue(record.TryApplyReported(ItemStack.Empty));
+            Assert.IsTrue(record.Held.IsEmpty);
+        }
+
+        [Test]
+        public void HeldCorrectionRoundTrips()
+        {
+            var held = new ItemStack(CarryItem.DirtyPlate, 3);
+            var trail = new[] { ItemSpot.PlateReturn, ItemSpot.DirtyPlatePass };
+            byte[] packet = NetMessages.HeldCorrection(held, trail);
+
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(packet)))
+            {
+                Assert.AreEqual(NetMessageType.HeldCorrection, (NetMessageType)r.ReadByte());
+                var got = NetMessages.ReadStack(r);
+                Assert.AreEqual(held.Item, got.Item);
+                Assert.AreEqual(held.Count, got.Count);
+                CollectionAssert.AreEqual(trail, NetMessages.ReadTrail(r));
+            }
+        }
+
+        // 미니게임이 열리면 호스트 기억에서도 재료가 빠지고, 도중에 나가면 돌려받은 물건으로 돌아온다.
+        [Test]
+        public void RecordConsumesAndReturnsSessionItems()
+        {
+            var record = new PlayerSlotRecord();
+            record.TryApplyReported(new ItemStack(CarryItem.Veggie, 1));
+
+            record.OnSessionOpened(5, true);
+            Assert.IsTrue(record.Held.IsEmpty);
+            Assert.IsTrue(record.TryApplyReported(ItemStack.Empty));   // 클라이언트가 이어서 보내는 빈손
+
+            record.OnSessionLeft(5, new ItemStack(CarryItem.Veggie, 1));
+            Assert.AreEqual(CarryItem.Veggie, record.Held.Item);
+            Assert.AreEqual(0, record.ActiveSessionId);
         }
 
         [Test]
@@ -143,13 +274,13 @@ namespace BurgerCoop.Tests
             TakeAndFinishBunPatty(rules);
             int plates = state.CleanPlates;
 
-            var stack = rules.Interact(Host, StationId.Stack);
+            var stack = rules.Interact(Host, StationId.Stack, Hand(StationId.Stack));
             Assert.IsFalse(state.TrayFull);   // 쌓기를 시작하면 쌓기대가 빈다
             rules.Leave(Host, stack.SessionId, 0);
 
             Assert.AreEqual(plates, state.CleanPlates);
             Assert.IsTrue(state.TrayFull);
-            Assert.IsTrue(rules.Interact(Client, StationId.Stack).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Stack, Hand(StationId.Stack)).Accepted);
         }
 
         [Test]
@@ -161,7 +292,7 @@ namespace BurgerCoop.Tests
             AddOrder(host, 1);
             AddOrder(host, 2);
             TakeAndFinishBunPatty(rules);
-            rules.Interact(Host, StationId.Stack);
+            rules.Interact(Host, StationId.Stack, Hand(StationId.Stack));
 
             rules.UseSpot(ItemSpot.Pass0, CarryItem.Meat);
 
@@ -194,7 +325,7 @@ namespace BurgerCoop.Tests
             client.ApplySnapshot(host.CreateSnapshot(), Recipe);
             var held = client.Orders[0];
 
-            var bun = rules.Interact(Host, StationId.Bun);
+            var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
             rules.Complete(Host, bun.SessionId, 3, 0);
             client.ApplySnapshot(host.CreateSnapshot(), Recipe);
 
@@ -209,11 +340,11 @@ namespace BurgerCoop.Tests
             var rules = new KitchenRules(state, minPattyStars: 2);
             AddOrder(state, 0);
 
-            var first = rules.Interact(Host, StationId.Patty);
+            var first = rules.Interact(Host, StationId.Patty, Hand(StationId.Patty));
             Assert.AreEqual("PATTY RUINED - GRILL A NEW ONE", rules.Complete(Host, first.SessionId, 1, 0));
             Assert.IsFalse(state.Orders[0].IsDone(OrderStep.Patty));
 
-            var again = rules.Interact(Client, StationId.Patty);
+            var again = rules.Interact(Client, StationId.Patty, Hand(StationId.Patty));
             Assert.IsTrue(again.Accepted);
             rules.Complete(Client, again.SessionId, 2, 0);
             Assert.AreEqual(2, state.Orders[0].StarsOf(OrderStep.Patty));
@@ -227,17 +358,17 @@ namespace BurgerCoop.Tests
             AddOrder(state, 0);
             AddOrder(state, 1);
 
-            var bun = rules.Interact(Host, StationId.Bun);
-            Assert.AreEqual("BUN IN USE", rules.Interact(Client, StationId.Bun).Reason);
+            var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
+            Assert.AreEqual("BUN IN USE", rules.Interact(Client, StationId.Bun, Hand(StationId.Bun)).Reason);
             rules.Complete(Host, bun.SessionId, 3, 0);
             Assert.AreEqual(CarryItem.CutBun, state.OutputOf(StationId.Bun));
-            Assert.AreEqual("TAKE THE CUT BUN FIRST", rules.Interact(Client, StationId.Bun).Reason);
+            Assert.AreEqual("TAKE THE CUT BUN FIRST", rules.Interact(Client, StationId.Bun, Hand(StationId.Bun)).Reason);
 
             Assert.AreEqual("HANDS FULL", rules.UseSpot(ItemSpot.BunOutput, CarryItem.Meat).Reason);
             var take = rules.UseSpot(ItemSpot.BunOutput, CarryItem.None);
             Assert.IsTrue(take.Accepted);
             Assert.AreEqual(CarryItem.CutBun, take.Held.Item);
-            Assert.IsTrue(rules.Interact(Client, StationId.Bun).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Bun, Hand(StationId.Bun)).Accepted);
         }
 
         [Test]
@@ -248,7 +379,7 @@ namespace BurgerCoop.Tests
             AddOrder(state, 0);
             TakeAndFinishBunPatty(rules);
 
-            var stack = rules.Interact(Host, StationId.Stack);
+            var stack = rules.Interact(Host, StationId.Stack, Hand(StationId.Stack));
             rules.Complete(Host, stack.SessionId, 3, 0);
             Assert.AreEqual(CarryItem.Burger, state.OutputOf(StationId.Stack));
         }
@@ -291,7 +422,7 @@ namespace BurgerCoop.Tests
             var state = NewState(0);
             var rules = new KitchenRules(state);
 
-            var dish = rules.Interact(Host, StationId.Dish);
+            var dish = rules.Interact(Host, StationId.Dish, Hand(StationId.Dish, 2));
             Assert.IsTrue(dish.Accepted);
             rules.Complete(Host, dish.SessionId, 3, 2);
             Assert.AreEqual(new ItemStack(CarryItem.CleanPlate, 2), state.OutputStack(StationId.Dish));
@@ -346,7 +477,7 @@ namespace BurgerCoop.Tests
             AddOrder(state, 0);
 
             // 번 조리대 결과물 -> 전달대 0 -> 손. 전달대 0이 막히면 번 조리대 위로 돌아간다
-            var bun = rules.Interact(Host, StationId.Bun);
+            var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
             rules.Complete(Host, bun.SessionId, 3, 0);
             var fromStation = rules.UseSpot(ItemSpot.BunOutput, CarryItem.None);
             rules.UseSpot(ItemSpot.Pass0, fromStation.Held, fromStation.Trail);
@@ -376,19 +507,19 @@ namespace BurgerCoop.Tests
             var state = NewState();
             var rules = new KitchenRules(state);
             AddOrder(state, 0);
-            var bun = rules.Interact(Host, StationId.Bun);
+            var bun = rules.Interact(Host, StationId.Bun, Hand(StationId.Bun));
             rules.Complete(Host, bun.SessionId, 3, 0);
-            var patty = rules.Interact(Host, StationId.Patty);
+            var patty = rules.Interact(Host, StationId.Patty, Hand(StationId.Patty));
             rules.Complete(Host, patty.SessionId, 2, 0);
 
             Assert.IsFalse(rules.UseSpot(ItemSpot.Tray, CarryItem.Meat).Accepted);
             Assert.IsTrue(rules.UseSpot(ItemSpot.Tray, CarryItem.CutBun).Accepted);
             Assert.AreEqual("ALREADY ON THE TRAY", rules.UseSpot(ItemSpot.Tray, CarryItem.CutBun).Reason);
-            Assert.IsFalse(rules.Interact(Host, StationId.Stack).Accepted);
+            Assert.IsFalse(rules.Interact(Host, StationId.Stack, Hand(StationId.Stack)).Accepted);
 
             rules.UseSpot(ItemSpot.Tray, CarryItem.ChoppedVeggie);
             rules.UseSpot(ItemSpot.Tray, CarryItem.CookedPatty);
-            Assert.IsTrue(rules.Interact(Host, StationId.Stack).Accepted);
+            Assert.IsTrue(rules.Interact(Host, StationId.Stack, Hand(StationId.Stack)).Accepted);
         }
 
         [Test]
@@ -411,9 +542,9 @@ namespace BurgerCoop.Tests
             for (int i = 0; i < 4; i++) AddOrder(state, i);
 
             TakeAndFinishBunPatty(rules);
-            var stack = rules.Interact(Host, StationId.Stack);
+            var stack = rules.Interact(Host, StationId.Stack, Hand(StationId.Stack));
             rules.Complete(Host, stack.SessionId, 3, 0);
-            rules.Interact(Host, StationId.Serve);
+            rules.Interact(Host, StationId.Serve, Hand(StationId.Serve));
 
             Assert.IsTrue(state.HasOrderRoom);
             Assert.IsTrue(state.TryAddOrder(Recipe(4), out Order added));
@@ -442,9 +573,9 @@ namespace BurgerCoop.Tests
             var client = NewState();
             client.ApplySnapshot(host.CreateSnapshot(), Recipe);
 
-            var stack = rules.Interact(Host, StationId.Stack);
+            var stack = rules.Interact(Host, StationId.Stack, Hand(StationId.Stack));
             rules.Complete(Host, stack.SessionId, 3, 0);
-            rules.Interact(Host, StationId.Serve);
+            rules.Interact(Host, StationId.Serve, Hand(StationId.Serve));
             client.ApplySnapshot(host.CreateSnapshot(), Recipe);
 
             Assert.AreEqual(0, client.Orders.Count);
@@ -464,12 +595,12 @@ namespace BurgerCoop.Tests
             TakeAndFinishBunPatty(rules);
             int plates = state.CleanPlates;
 
-            Assert.IsTrue(rules.Interact(Client, StationId.Stack).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Stack, Hand(StationId.Stack)).Accepted);
             Assert.AreEqual(1, rules.AbandonSessions(Client));
 
             Assert.AreEqual(plates, state.CleanPlates);
             Assert.IsTrue(state.TrayFull);
-            Assert.IsTrue(rules.Interact(Host, StationId.Stack).Accepted);
+            Assert.IsTrue(rules.Interact(Host, StationId.Stack, Hand(StationId.Stack)).Accepted);
         }
 
         // 설거지통과 도마 점유가 풀리고, 번 선점도 풀려 같은 주문의 번을 다시 할 수 있어야 한다.
@@ -480,14 +611,14 @@ namespace BurgerCoop.Tests
             var rules = new KitchenRules(state);
             AddOrder(state, 0);
 
-            Assert.IsTrue(rules.Interact(Client, StationId.Dish).Accepted);
-            Assert.IsTrue(rules.Interact(Client, StationId.Bun).Accepted);
-            Assert.IsFalse(rules.Interact(Host, StationId.Dish).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Dish, Hand(StationId.Dish)).Accepted);
+            Assert.IsTrue(rules.Interact(Client, StationId.Bun, Hand(StationId.Bun)).Accepted);
+            Assert.IsFalse(rules.Interact(Host, StationId.Dish, Hand(StationId.Dish)).Accepted);
 
             Assert.AreEqual(2, rules.AbandonSessions(Client));
             Assert.AreEqual(CarryItem.None, state.OutputOf(StationId.Dish));   // 진행도 없이 닫혀 닦은 접시가 생기지 않는다
-            Assert.IsTrue(rules.Interact(Host, StationId.Dish).Accepted);
-            Assert.IsTrue(rules.Interact(Host, StationId.Bun).Accepted);
+            Assert.IsTrue(rules.Interact(Host, StationId.Dish, Hand(StationId.Dish)).Accepted);
+            Assert.IsTrue(rules.Interact(Host, StationId.Bun, Hand(StationId.Bun)).Accepted);
         }
 
         // 다른 플레이어의 세션은 건드리지 않는다.
@@ -496,7 +627,7 @@ namespace BurgerCoop.Tests
         {
             var state = NewState();
             var rules = new KitchenRules(state);
-            var sink = rules.Interact(Host, StationId.Dish);
+            var sink = rules.Interact(Host, StationId.Dish, Hand(StationId.Dish));
 
             Assert.AreEqual(0, rules.AbandonSessions(Client));
             Assert.IsNotNull(rules.Complete(Host, sink.SessionId, 3, 2));

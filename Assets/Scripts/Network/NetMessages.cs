@@ -21,6 +21,7 @@ namespace BurgerCoop.Network
         ItemResponse = 10,      // 신뢰성: 호스트 -> 클라이언트
         MatchEnd = 11,          // 신뢰성: 호스트 -> 클라이언트. 제한 시간이 끝났다. 번 돈과 서빙한 버거 목록
         ClientHeld = 12,        // 신뢰성: 클라이언트 -> 호스트. 손의 물건과 자취. 나갔다 들어올 때 돌려주려고 호스트가 기록한다
+        HeldCorrection = 13,    // 신뢰성: 호스트 -> 클라이언트. ClientHeld를 거절했을 때 호스트가 기억한 손으로 바로잡는다
     }
 
     public enum ItemRequestMode : byte
@@ -122,14 +123,13 @@ namespace BurgerCoop.Network
         }
 
         // mode: 자리를 쓰는지(UseSpot), Esc로 원래 자리에 되돌리는지(PutBack). 되돌릴 때 spot은 쓰지 않는다.
-        public static byte[] ItemRequest(int requestId, ItemRequestMode mode, ItemSpot spot, ItemStack held, ItemSpot[] trail) =>
+        // 손에 든 물건과 자취는 싣지 않는다. 호스트가 기억한 값으로 판정해 클라이언트가 손을 지어낼 수 없게 한다.
+        public static byte[] ItemRequest(int requestId, ItemRequestMode mode, ItemSpot spot) =>
             Build(NetMessageType.ItemRequest, w =>
             {
                 w.Write(requestId);
                 w.Write((byte)mode);
                 w.Write((byte)spot);
-                WriteStack(w, held);
-                WriteTrail(w, trail);
             });
 
         public static byte[] ItemResponse(int requestId, ItemOutcome o) => Build(NetMessageType.ItemResponse, w =>
@@ -348,6 +348,13 @@ namespace BurgerCoop.Network
         };
 
         public static byte[] ClientHeld(ItemStack held, ItemSpot[] trail) => Build(NetMessageType.ClientHeld, w =>
+        {
+            WriteStack(w, held);
+            WriteTrail(w, trail);
+        });
+
+        // 읽기는 ClientHeld와 같은 형식이라 ReadStack, ReadTrail을 차례로 부른다
+        public static byte[] HeldCorrection(ItemStack held, ItemSpot[] trail) => Build(NetMessageType.HeldCorrection, w =>
         {
             WriteStack(w, held);
             WriteTrail(w, trail);

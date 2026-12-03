@@ -9,10 +9,9 @@ namespace BurgerCoop.Kitchen
 
         public bool IsRelay => false;
 
-        public bool Accepts(CarryItem held) => held == CarryItem.Burger;
+        public bool Accepts(CarryItem held) => held == KitchenRules.RequiredItem(Id);
 
-        protected override string PlayerReason(PlayerAvatar player) =>
-            player.Held == CarryItem.Burger ? null : "NEED A BURGER - TAKE IT FROM THE STACK";
+        protected override string PlayerReason(PlayerAvatar player) => KitchenRules.MissingItemReason(Id, player.HeldStack);
 
         // 결과 문구는 양쪽 모두에게 따로 알리고, 계산서는 서빙한 사람에게만 띄운다.
         protected override void OnAccepted(PlayerAvatar player, InteractOutcome outcome)

@@ -29,17 +29,18 @@ namespace BurgerCoop.Network
             peer.SendReliable(NetMessages.InteractRequest(pendingRequestId, station));
         }
 
+        // 손과 자취는 보내지 않는다. 호스트가 기억한 값으로 판정하고, 응답의 Held가 내 손을 바로잡는다.
         public void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
-            SendItemRequest(ItemRequestMode.UseSpot, spot, held, trail, onResponse);
+            SendItemRequest(ItemRequestMode.UseSpot, spot, onResponse);
 
         public void ReturnItem(ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
-            SendItemRequest(ItemRequestMode.PutBack, ItemSpot.Storage, held, trail, onResponse);
+            SendItemRequest(ItemRequestMode.PutBack, ItemSpot.Storage, onResponse);
 
-        private void SendItemRequest(ItemRequestMode mode, ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse)
+        private void SendItemRequest(ItemRequestMode mode, ItemSpot spot, Action<ItemOutcome> onResponse)
         {
             pendingRequestId = nextRequestId++;
             pendingItemCallback = onResponse;
-            peer.SendReliable(NetMessages.ItemRequest(pendingRequestId, mode, spot, held, trail));
+            peer.SendReliable(NetMessages.ItemRequest(pendingRequestId, mode, spot));
         }
 
         public void SubmitResult(int sessionId, MiniGameResult result) =>

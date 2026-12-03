@@ -1321,3 +1321,27 @@
 
 ### 확인
 - 콘솔 오류 없음. 플레이 화면 확인은 하지 않았다.
+
+## 2026-12-03 미니게임 부정 클라이언트 검증 (사용자 요청)
+
+### 구현
+- 손은 호스트가 기억한 값이 원본이다. `ItemRequest`에서 손과 자취를 빼고(`ProtocolVersion` 13에서 14로) 호스트는 `PlayerSlotRecord`로 판정한다. `ClientHeld`는 `PlayerSlotRecord.TryApplyReported`로 창고 재료 1개 꺼내기와 손 비우기만 받는다.
+- `KitchenRules.Interact`가 손을 받아 필요한 재료를 호스트에서 확인한다. 필요 재료와 안내 문구는 `KitchenRules.RequiredItem`, `MissingItemReason`으로 옮겼다. `MiniGameStation`, `ServeStation`도 같은 함수를 쓴다. 서빙도 버거를 들고 있어야 한다.
+- 설거지할 접시 수는 들고 온 수로 호스트가 정한다. 완료 시 `value`는 무시하고, 중단 시 닦은 수가 들고 온 수를 넘으면 0장으로 본다. 중단하면 덜 닦은 접시, 다지지 못한 야채, 시작하지 못한 번과 고기를 `Leave(..., out returned)`로 돌려받아 호스트 기억에 반영한다.
+- 별 0~3 범위와 최소 소요 시간(`MiniGameLimits`, `KitchenSettings.min*Seconds`: 번 0.1, 패티 0.5, 쌓기 0.5, 손질 0.2, 설거지 장당 0.1초)을 검사한다. 위반하면 결과를 버리고 선점을 푼다. `RESULT REJECTED`를 띄우고 `KitchenRules.ResultRejected`로 호스트 콘솔에 사유를 남긴다.
+- 테스트: 기존 `Interact` 호출에 손을 넘기도록 고쳤다. `OutOfRangeResultsAreClamped`는 거절을 확인하는 `OutOfRangeStarsAreRejected`로 바꿨다. 입장 재료, 설거지 수, 중단 시 닦은 수, 최소 시간, 손 보고 검증 테스트를 추가했다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 단위 테스트와 플레이 확인은 하지 않았다.
+- 이전 버전 클라이언트는 프로토콜 버전이 달라 접속이 거절된다.
+
+## 2026-12-03 클라이언트 손 보정 (사용자 요청)
+
+### 구현
+- 호스트가 `ClientHeld`를 거절하면 기억한 손과 자취를 새 메시지 `HeldCorrection`(호스트에서 클라이언트로, TCP)으로 돌려보낸다. 클라이언트는 받은 값으로 손을 덮는다. 화면의 손과 호스트 판정이 어긋난 채 남던 문제를 고쳤다.
+- 덮은 손은 `ClientHeld`로 다시 알려지지만 호스트 기억과 같아 그대로 통과하므로 메시지가 반복해서 오가지 않는다.
+- `ProtocolVersion`을 14에서 15로 올렸다. `MULTIPLAYER_PLAN.md` 메시지 표와 검증 절에 반영했고, 쓰고 읽기 테스트 `HeldCorrectionRoundTrips`를 추가했다.
+
+### 확인
+- 컴파일만 확인했다. 단위 테스트와 플레이 확인은 하지 않았다.
+- 요청 속도 제한과 반복 위반 시 연결 끊기는 아직 없다.

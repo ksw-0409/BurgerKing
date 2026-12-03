@@ -64,7 +64,7 @@ namespace BurgerCoop.Network
                 case SessionMode.Solo:
                     SetCharacter(localPlayer, session != null ? session.SoloCharacter : PlayerCharacter.Boy);
                     BeginLocalPlay(hostStart);
-                    Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
+                    Game.StartMatch(new HostCommands(Game.Rules, Game.Notify, () => localPlayer.HeldStack), true);
                     break;
                 case SessionMode.Host:
                     AttachSession();   // 클라이언트가 먼저 준비됐다면 여기서 바로 판이 시작된다
@@ -115,7 +115,7 @@ namespace BurgerCoop.Network
             Game.MatchEnded += ForwardMatchEnd;
             SetCharacter(localPlayer, HostCharacter);
             BeginLocalPlay(hostStart);
-            Game.StartMatch(new HostCommands(Game.Rules, Game.Notify), true);
+            Game.StartMatch(new HostCommands(Game.Rules, Game.Notify, () => localPlayer.HeldStack), true);
             session.MatchInProgress = true;   // 이제부터 상대가 나가도 판을 이어 간다
             SpawnRemote(clientStart, ClientCharacter);
             clientRecord.SetPosition(clientStart.x, clientStart.y);
@@ -339,15 +339,24 @@ namespace BurgerCoop.Network
                     else StartHostMatch();
                     break;
                 case NetMessageType.ClientHeld:
+                    // 손은 호스트가 기억한 값이 원본이다. 클라이언트가 혼자 바꿀 수 있는 변화(창고)만 받는다.
                     ItemStack reported = NetMessages.ReadStack(reader);
-                    clientRecord.SetHeld(reported, NetMessages.ReadTrail(reader));
+                    NetMessages.ReadTrail(reader);   // 자취도 호스트가 정한다
+                    if (!clientRecord.TryApplyReported(reported))
+                    {
+                        Debug.LogWarning($"[Network] 상대가 알려 온 손을 거절했습니다: {reported.Item} x{reported.Count} (기억: {clientRecord.Held.Item} x{clientRecord.Held.Count})", this);
+                        // 화면의 손과 호스트 판정이 어긋난 채로 남지 않게 기억한 손으로 바로잡는다
+                        SendReliable(NetMessages.HeldCorrection(clientRecord.Held, clientRecord.Trail));
+                    }
                     break;
                 case NetMessageType.InteractRequest:
                     int requestId = reader.ReadInt32();
                     var station = (StationId)reader.ReadByte();
-                    InteractOutcome outcome = Game.Rules.Interact(ClientPlayerId, station);
+                    InteractOutcome outcome = Game.Rules.Interact(ClientPlayerId, station, clientRecord.Held);
                     // 응답이 닿기 전에 나가도 되돌릴 수 있게 호스트가 판정한 결과를 바로 기억한다.
-                    if (outcome.Accepted && outcome.SessionId != 0) clientRecord.OnSessionOpened(outcome.SessionId);
+                    // 미니게임은 들고 온 재료를 쓰므로 손을 비운다. 쌓기는 손 조건이 없어 손을 그대로 둔다.
+                    if (outcome.Accepted && outcome.SessionId != 0)
+                        clientRecord.OnSessionOpened(outcome.SessionId, KitchenRules.RequiredItem(station) != CarryItem.None);
                     if (outcome.Accepted && outcome.HasServe) clientRecord.SetHeld(ItemStack.Empty, null);
 
                     // 응답의 주문 번호를 클라이언트가 찾을 수 있도록 상태를 먼저 보낸다 (순서 보장 채널).
@@ -358,8 +367,9 @@ namespace BurgerCoop.Network
                     int itemRequestId = reader.ReadInt32();
                     var mode = (ItemRequestMode)reader.ReadByte();
                     var spot = (ItemSpot)reader.ReadByte();
-                    ItemStack held = NetMessages.ReadStack(reader);
-                    ItemSpot[] trail = NetMessages.ReadTrail(reader);
+                    // 손과 자취는 클라이언트가 보낸 값이 아니라 호스트가 기억한 값으로 판정한다
+                    ItemStack held = clientRecord.Held;
+                    ItemSpot[] trail = clientRecord.Trail;
                     ItemOutcome itemOutcome = mode == ItemRequestMode.PutBack
                         ? Game.Rules.ReturnItem(held, trail)
                         : Game.Rules.UseSpot(spot, held, trail);
@@ -379,8 +389,10 @@ namespace BurgerCoop.Network
                 case NetMessageType.MiniGameLeave:
                     int leaveSession = reader.ReadInt32();
                     int partial = reader.ReadInt32();
-                    clientRecord.OnSessionClosed(leaveSession);
-                    SendNotice(Game.Rules.Leave(ClientPlayerId, leaveSession, partial));
+                    string leaveText = Game.Rules.Leave(ClientPlayerId, leaveSession, partial, out ItemStack returned);
+                    // 클라이언트도 덜 쓴 재료를 손에 돌려놓는다. 이어서 오는 ClientHeld가 이 기억과 같아야 받아들여진다.
+                    clientRecord.OnSessionLeft(leaveSession, returned);
+                    SendNotice(leaveText);
                     break;
             }
         }
@@ -431,6 +443,13 @@ namespace BurgerCoop.Network
                     break;
                 case NetMessageType.Notify:
                     Game.Notify(reader.ReadString());
+                    break;
+                case NetMessageType.HeldCorrection:
+                    // 바꾼 손은 ClientHeld로 다시 알려지지만, 호스트 기억과 같은 값이라 그대로 받아들여진다
+                    ItemStack corrected = NetMessages.ReadStack(reader);
+                    ItemSpot[] correctedTrail = NetMessages.ReadTrail(reader);
+                    Debug.LogWarning($"[Network] 호스트가 손을 바로잡았습니다: {localPlayer.Held} x{localPlayer.HeldCount} -> {corrected.Item} x{corrected.Count}", this);
+                    localPlayer.SetHeld(corrected, correctedTrail);
                     break;
                 case NetMessageType.MatchEnd:
                     session.MatchFinished = true;

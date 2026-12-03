@@ -33,41 +33,11 @@ namespace BurgerCoop.Kitchen
         public bool IsRelay => false;
 
         // 번 자르기는 번, 패티 굽기는 고기, 재료 손질은 야채, 설거지는 더러운 접시를 받는다. 쌓기는 쌓기대(StackTray)가 받는다.
-        public bool Accepts(CarryItem held) => held != CarryItem.None && held == RequiredItem;
+        // 필요한 물건은 호스트 판정과 같은 규칙(KitchenRules.RequiredItem)을 쓴다.
+        public bool Accepts(CarryItem held) => held != CarryItem.None && held == KitchenRules.RequiredItem(Id);
 
-        private CarryItem RequiredItem
-        {
-            get
-            {
-                switch (kind)
-                {
-                    case Kind.Bun: return CarryItem.Bun;
-                    case Kind.Patty: return CarryItem.Meat;
-                    case Kind.Prep: return CarryItem.Veggie;
-                    case Kind.Dish: return CarryItem.DirtyPlate;
-                    default: return CarryItem.None;
-                }
-            }
-        }
-
-        // 번 자르기는 번을, 패티 굽기는 고기를, 재료 손질은 야채를 들고 와야 한다.
         // 쌓기는 손 조건이 없고, 쌓기대에 재료가 다 놓였는지는 규칙이 본다.
-        protected override string PlayerReason(PlayerAvatar player)
-        {
-            switch (kind)
-            {
-                case Kind.Bun:
-                    return player.Held == CarryItem.Bun ? null : "NEED A BUN - PRESS E AT BUN STORAGE";
-                case Kind.Patty:
-                    return player.Held == CarryItem.Meat ? null : "NEED MEAT - TAKE IT FROM THE PASS";
-                case Kind.Prep:
-                    return player.Held == CarryItem.Veggie ? null : "NEED VEGGIES - PRESS E AT VEGGIE STORAGE";
-                case Kind.Dish:
-                    return player.Held == CarryItem.DirtyPlate ? null : "NEED DIRTY PLATES - TAKE THEM FROM THE RETURN";
-                default:
-                    return null;
-            }
-        }
+        protected override string PlayerReason(PlayerAvatar player) => KitchenRules.MissingItemReason(Id, player.HeldStack);
 
         protected override void OnAccepted(PlayerAvatar player, InteractOutcome outcome)
         {

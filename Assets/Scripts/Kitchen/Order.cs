@@ -15,6 +15,7 @@ namespace BurgerCoop.Kitchen
     public class Order
     {
         private const int StepCount = 3;
+        public const int MaxStepStars = 3;   // 단계 하나에서 받을 수 있는 최대 별
 
         private readonly int[] stars = { -1, -1, -1 };          // -1 = 아직 안 함
         private readonly bool[] claimed = new bool[StepCount];  // 누군가 하는 중
@@ -60,7 +61,7 @@ namespace BurgerCoop.Kitchen
         internal void Complete(OrderStep step, int starCount)
         {
             claimed[(int)step] = false;
-            stars[(int)step] = starCount < 0 ? 0 : (starCount > 3 ? 3 : starCount);
+            stars[(int)step] = starCount < 0 ? 0 : (starCount > MaxStepStars ? MaxStepStars : starCount);
         }
 
         // 스냅샷을 만들고 복원할 때만 쓴다.

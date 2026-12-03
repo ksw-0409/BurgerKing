@@ -483,7 +483,9 @@ namespace BurgerCoop.Tests
                     }
                     if (type != NetMessageType.InteractRequest) return;
                     int id = r.ReadInt32();
-                    var outcome = rules.Interact(1, (StationId)r.ReadByte());
+                    var requested = (StationId)r.ReadByte();
+                    // 가짜 호스트는 손을 기억하지 않으므로 필요한 재료를 들고 있는 것으로 본다
+                    var outcome = rules.Interact(1, requested, new ItemStack(KitchenRules.RequiredItem(requested), 1));
                     peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
                     peer.SendReliable(NetMessages.InteractResponse(id, outcome));
                 }
@@ -577,7 +579,9 @@ namespace BurgerCoop.Tests
                     else if (type == NetMessageType.InteractRequest)
                     {
                         int id = r.ReadInt32();
-                        var outcome = rules.Interact(1, (StationId)r.ReadByte());
+                        var requested = (StationId)r.ReadByte();
+                        // 가짜 호스트는 손을 기억하지 않으므로 필요한 재료를 들고 있는 것으로 본다
+                        var outcome = rules.Interact(1, requested, new ItemStack(KitchenRules.RequiredItem(requested), 1));
                         sendSnapshot();
                         peer.SendReliable(NetMessages.InteractResponse(id, outcome));
                     }
