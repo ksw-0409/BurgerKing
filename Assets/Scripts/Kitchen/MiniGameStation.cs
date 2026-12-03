@@ -78,7 +78,12 @@ namespace BurgerCoop.Kitchen
                     break;
                 case Kind.Patty:
                     RunStep(player, outcome, Game.PattyPrefab, PlayerActivity.PlayingPatty,
-                        (g, order) => ((PattyMiniGame)g).SetDoneness(order.Info.Doneness));   // 레시피 굽기만큼 굽는다
+                        (g, order) =>
+                        {
+                            var patty = (PattyMiniGame)g;
+                            patty.SetDoneness(order.Info.Doneness);   // 레시피 굽기만큼 굽는다
+                            patty.SetSeed(outcome.Seed);              // 호스트가 같은 성공 구간으로 재현할 수 있게
+                        });
                     break;
                 case Kind.Stack: RunStack(player, outcome); break;
                 case Kind.Dish: RunDish(player, outcome); break;
@@ -145,11 +150,12 @@ namespace BurgerCoop.Kitchen
             ItemSpot[] trail = player.HeldTrail;   // 덜 닦은 접시를 돌려줄 때 원래 자취도 같이 돌려준다
             bool started = Game.Session.Begin(Game.DishPrefab, player, PlayerActivity.Washing,
                 configure: g => ((DishWashMiniGame)g).SetDirtyPlates(plates),
-                onResult: result => Game.Commands.SubmitResult(outcome.SessionId, new MiniGameResult(result.type, result.stars, result.accuracy, plates)),
+                onResult: result => Game.Commands.SubmitResult(outcome.SessionId,
+                    new MiniGameResult(result.type, result.stars, result.accuracy, plates, result.log)),
                 onLeave: g =>
                 {
                     int cleaned = Mathf.Min(((DishWashMiniGame)g).PlatesCleaned, plates);
-                    Game.Commands.SubmitLeave(outcome.SessionId, cleaned);
+                    Game.Commands.SubmitLeave(outcome.SessionId, cleaned, g.Log);
                     if (plates > cleaned) player.SetHeld(new ItemStack(CarryItem.DirtyPlate, plates - cleaned), trail);
                 });
 

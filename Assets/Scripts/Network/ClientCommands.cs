@@ -42,11 +42,17 @@ namespace BurgerCoop.Network
             peer.SendReliable(NetMessages.ItemRequest(pendingRequestId, mode, spot, held, trail));
         }
 
-        public void SubmitResult(int sessionId, MiniGameResult result) =>
-            peer.SendReliable(NetMessages.MiniGameDone(sessionId, result.stars, result.value));
+        // 시연용 결과 변조. 에디터와 개발 빌드에서만 동작한다 (ResultTamper 참고).
+        public ResultTamperMode Tamper { get; set; }
 
-        public void SubmitLeave(int sessionId, int partialValue) =>
-            peer.SendReliable(NetMessages.MiniGameLeave(sessionId, partialValue));
+        public void SubmitResult(int sessionId, MiniGameResult result)
+        {
+            result = ResultTamper.Apply(Tamper, result);
+            peer.SendReliable(NetMessages.MiniGameDone(sessionId, result.stars, result.value, result.log));
+        }
+
+        public void SubmitLeave(int sessionId, int partialValue, MiniGameLog log = null) =>
+            peer.SendReliable(NetMessages.MiniGameLeave(sessionId, partialValue, log));
 
         public void OnResponse(int requestId, InteractOutcome outcome)
         {

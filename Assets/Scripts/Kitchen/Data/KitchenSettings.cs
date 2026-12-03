@@ -69,6 +69,20 @@ namespace BurgerCoop.Kitchen
         [Tooltip("미니게임이 끝난 뒤 이 시간 동안은 새 상호작용을 받지 않는다")]
         [Min(0f)] public float interactCooldown = 0.25f;
 
+        [Header("결과 검증 (2인 협동: 호스트가 비호스트의 입력 기록을 다시 계산한다)")]
+        [Tooltip("등장/결과/퇴장 연출과 왕복 지연을 합친 여유 (초). 결과가 기록의 플레이 시간보다 이보다 더 늦게 오면 거부한다")]
+        [Min(0f)] public float verifyBaseOverhead = 6f;
+        [Tooltip("라운드마다 더 주는 여유 (초). 패티의 라운드 사이 연출 몫")]
+        [Min(0f)] public float verifyOverheadPerRound = 2.5f;
+        [Tooltip("설거지 기록에서 인정하는 최대 프레임 수 (초당). 프레임을 부풀려 문지른 거리를 늘리는 것을 막는다")]
+        [Min(30f)] public float verifyMaxFps = 300f;
+        [Tooltip("재료 손질의 칼질 사이 최소 간격 (초). 사람 손으로 불가능한 연타를 거부한다")]
+        [Min(0f)] public float verifyMinChopInterval = 0.03f;
+        [Tooltip("번, 패티 재현에서 봐주는 시각 오차 (초). 프레임마다 Tick한 값과 한 번에 Tick한 값의 부동소수점 차이 몫")]
+        [Min(0f)] public float verifyTimeTolerance = 0.002f;
+        [Tooltip("재현 검증에 쓰는 미니게임 설정 에셋 (번, 패티, 쌓기, 설거지, 손질). 접속 해시에 넣어 양쪽 값이 다르면 접속을 거절한다")]
+        public ScriptableObject[] miniGameSettings;
+
         public MatchGradeRules ToMatchGrades() =>
             new MatchGradeRules(minGoldForS, minGoldForA, minGoldForB, minGoldForC);
 
@@ -76,6 +90,7 @@ namespace BurgerCoop.Kitchen
             new PricingRules(basePrice, pricePerStar, minStarsForS, minStarsForA, minStarsForB, minStarsForC);
 
         // 접속 때 양쪽 데이터가 같은지 확인하는 값. 메뉴와, 클라이언트의 복사본이 프롬프트 판단에 쓰는 한도를 담는다.
+        // 미니게임 설정도 넣는다. 다르면 정상 클라이언트의 결과가 재현 검증에서 조작으로 오인되기 때문이다.
         // 프로세스마다 달라지는 string.GetHashCode는 쓸 수 없다.
         public uint ComputeContentHash()
         {
@@ -98,6 +113,13 @@ namespace BurgerCoop.Kitchen
                 foreach (char c in recipe.DisplayName) Add(c);
                 Add((int)recipe.doneness);
                 foreach (var ingredient in recipe.ingredients) Add((int)ingredient);
+            }
+
+            // 필드를 하나씩 나열하지 않으려고 직렬화한 글자로 더한다. 같은 Unity 버전이면 양쪽 결과가 같다.
+            foreach (var miniGame in miniGameSettings ?? System.Array.Empty<ScriptableObject>())
+            {
+                if (miniGame == null) continue;
+                foreach (char c in JsonUtility.ToJson(miniGame)) Add(c);
             }
             return hash;
         }

@@ -164,17 +164,21 @@ namespace BurgerCoop.Network
             return trail;
         }
 
-        public static byte[] MiniGameDone(int sessionId, int stars, int value) => Build(NetMessageType.MiniGameDone, w =>
+        // log: 호스트가 결과를 다시 계산할 입력 기록. 없으면 null (호스트는 거부한다)
+        public static byte[] MiniGameDone(int sessionId, int stars, int value, MiniGameLog log) => Build(NetMessageType.MiniGameDone, w =>
         {
             w.Write(sessionId);
             w.Write(stars);
             w.Write(value);
+            MiniGameLogCodec.Write(w, log);
         });
 
-        public static byte[] MiniGameLeave(int sessionId, int partialValue) => Build(NetMessageType.MiniGameLeave, w =>
+        // log: 설거지만 닦은 만큼을 확인하려고 보낸다. 나머지는 null
+        public static byte[] MiniGameLeave(int sessionId, int partialValue, MiniGameLog log) => Build(NetMessageType.MiniGameLeave, w =>
         {
             w.Write(sessionId);
             w.Write(partialValue);
+            MiniGameLogCodec.Write(w, log);
         });
 
         public static byte[] InteractResponse(int requestId, InteractOutcome o) => Build(NetMessageType.InteractResponse, w =>
@@ -186,6 +190,7 @@ namespace BurgerCoop.Network
             w.Write(o.SessionId);
             w.Write(o.OrderId);
             w.Write(o.Amount);
+            w.Write(o.Seed);
             w.Write(o.HasServe);
             if (!o.HasServe) return;
             w.Write(o.Serve.OrderId);
@@ -205,6 +210,7 @@ namespace BurgerCoop.Network
                 SessionId = r.ReadInt32(),
                 OrderId = r.ReadInt32(),
                 Amount = r.ReadInt32(),
+                Seed = r.ReadInt32(),
                 HasServe = r.ReadBoolean(),
             };
             if (o.HasServe)

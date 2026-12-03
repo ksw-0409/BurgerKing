@@ -16,12 +16,17 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private bool allowKeyboard = false;
 
         private StackAssemblyLogic logic;
+        private StackLog log;
         private IList<IngredientType> injectedRecipe;
         private bool running;
         private bool finishing;
 
         public MiniGameType Type => MiniGameType.Stack;
         public event Action<MiniGameResult> Completed;
+        public MiniGameLog Log => log;
+        // 호스트가 재현 검증기를 만들 때 읽는다. 재료 사용 제한은 뷰의 슬롯 값이다.
+        public StackAssemblySettings Settings => settings;
+        public StackAssemblyView View => view;
 
         // 주문서 시스템이 정한 레시피를 쓰고 싶을 때 Begin 전에 호출한다.
         public void SetRecipe(IList<IngredientType> recipe) => injectedRecipe = recipe;
@@ -32,6 +37,7 @@ namespace BurgerCoop.MiniGames
 
             logic = new StackAssemblyLogic(recipe, settings.timeLimit,
                 settings.threeStarMaxDistance, settings.twoStarMaxDistance, settings.oneStarMaxDistance);
+            log = new StackLog();
 
             for (int i = 0; i < view.SlotCount; i++)
                 logic.SetUseLimit(view.TypeOf(i), view.GetMaxUses(i));
@@ -94,7 +100,10 @@ namespace BurgerCoop.MiniGames
 
             stackIndex = logic.Count;
             type = view.TypeOf(slotIndex);
-            return logic.Push(type);   // 이미 다 쓴 재료거나 끝났으면 거절
+            float time = logic.Elapsed;
+            if (!logic.Push(type)) return false;   // 이미 다 쓴 재료거나 끝났으면 거절
+            log.Pushes.Add(new StackPush(type, time));
+            return true;
         }
 
         private void AfterPush(int slotIndex, IngredientType type)
@@ -129,7 +138,10 @@ namespace BurgerCoop.MiniGames
             yield return ResultFlow.PlayStarsSkippable(this, view.PlayStars(stars),
                 () => view.ShowStarsInstant(stars), settings.resultHold);
 
-            Completed?.Invoke(logic.GetResult());
+            log.TimedOut = logic.TimedOut;
+            var result = logic.GetResult();
+            result.log = log;
+            Completed?.Invoke(result);
         }
 
         private void Stop()

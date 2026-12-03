@@ -24,7 +24,7 @@ namespace BurgerCoop.Network
             public double Since;
         }
 
-        public const byte ProtocolVersion = 13;   // 메시지 형식이 바뀌면 올린다
+        public const byte ProtocolVersion = 14;   // 메시지 형식이 바뀌면 올린다
         public const int DefaultPort = 7777;
         public const int MaxReliablePayload = TcpStream.MaxPayload;
         public const double TimeoutSeconds = 5.0;

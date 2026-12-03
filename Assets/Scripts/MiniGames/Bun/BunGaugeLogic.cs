@@ -15,6 +15,7 @@ namespace BurgerCoop.MiniGames
         private float elapsed;
 
         public float MarkerPosition { get; private set; }   // 0~1
+        public float Elapsed => elapsed;   // Tick으로 들어온 시간의 합. 입력 기록(BunLog)에 쓴다
         public bool IsFinished { get; private set; }
         public MiniGameResult Result { get; private set; }
 

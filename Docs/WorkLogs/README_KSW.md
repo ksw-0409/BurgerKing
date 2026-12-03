@@ -1301,3 +1301,34 @@
 
 ### 확인
 - 컴파일 오류와 경고 없음. 반환구 칸(위에서 7번째 줄 오른쪽 끝)이 `tile_plates 1`인 것을 확인했다. 화면 확인은 하지 않았다.
+
+## 2026-12-03 비호스트 미니게임 결과 재현 검증 (사용자 요청)
+
+설계: `Docs/superpowers/specs/2026-12-03-minigame-replay-verification-design.md`. 정리는 `MULTIPLAYER_PLAN.md`의 "미니게임 결과 재현 검증".
+
+### 구현
+- 새 폴더 `MiniGames/Verification/` (Unity 비의존): `MiniGameLog`(번, 패티, 쌓기, 설거지, 손질 기록), `IMiniGameVerifier`(`VerifyContext`, `ReplayResult`, `VerifyResult`, `VerifyVerdict`), 검증기 5종, `MiniGameVerifierSet`(시간 창 `TimeWindow` 포함).
+- `KitchenRules`: 세션에 시작 시각, 시드, 수량을 둔다. `EnableVerification(검증기 묶음, 시계)`, `CompleteVerified`, `LeaveVerified`, `CompletionReport`를 추가했다. 기존 `Complete`/`Leave`의 처리부는 `Apply`/`Release`로 나눠 같이 쓴다. 패티 세션을 열 때 시드를 정해 `InteractOutcome.Seed`로 보낸다.
+- 미니게임: `IMiniGame.Log`를 추가하고 각 미니게임이 Logic에 들어간 입력만 기록한다. 시각은 Logic에 넣은 deltaTime 합이다(`BunGaugeLogic.Elapsed`, `StackAssemblyLogic.Elapsed` 추가, 손질은 따로 센다). `MiniGameResult.log`로 전달한다. 호스트가 읽을 `Settings`(쌓기는 `View`도) 접근자를 열었다. `PattyGrillLogic.StarsFor`를 빼내 검증기와 같은 식을 쓴다.
+- `MiniGameStation`: 패티에 호스트 시드를 넘기고, 설거지 결과와 Esc 나가기에 기록을 실어 보낸다. `IKitchenCommands.SubmitLeave`에 선택 인자 `log`.
+- 네트워크: `MiniGameDone`/`MiniGameLeave` 뒤에 기록(`MiniGameLogCodec`, 길이 상한 포함), `InteractResponse`에 시드. `ProtocolVersion` 13 -> 14. 기록이 깨지면 메시지는 받고 기록만 null로 읽어 거부한다(세션이 닫히도록). 호스트는 판정을 `[Verify]` 로그로 남기고, 교정과 거부는 양쪽 화면에 띄운다.
+- `GameManager.BuildVerifiers`: 미니게임 프리팹 설정과 쌓기 슬롯 사용 제한으로 검증기를 만든다. 하나라도 못 읽으면 검증을 끄고 오류를 남긴다.
+- `KitchenSettings`: `verifyBaseOverhead`(6), `verifyOverheadPerRound`(2.5), `verifyMaxFps`(300), `verifyMinChopInterval`(0.03), `verifyTimeTolerance`(0.002), `miniGameSettings`(5개 설정 에셋, 에셋에 연결함). 접속 해시에 미니게임 설정을 `JsonUtility.ToJson` 글자로 더한다.
+- 시연용 변조 `ResultTamper`(`UNITY_EDITOR || DEVELOPMENT_BUILD`에서만 동작): 클라이언트에서 F9 또는 `NetworkGame.tamper`로 `InflateClaim`(교정), `FakeBunTime`(거부)을 고른다.
+- 테스트: `MiniGameVerifierTests`(검증기별 정상/교정/거부, 프레임 단위 플레이와 호스트 재현 일치, 규칙 연결, 직렬화), `HonestLogs`(테스트용 기록). `NetworkE2E`의 가짜 클라이언트가 정상 기록을 보내도록 고쳤고 `Tools/Network Test/Host Catches Tampered Results`를 추가했다.
+
+### 설계와 다른 점
+- 기록 길이 상한은 `KitchenSettings`가 아니라 `MiniGameLogCodec`의 상수다. 메시지 형식의 일부라 `NetMessages.MaxMatchEndBurgers`처럼 두었다.
+- 경계 오차는 처음부터 허용했다. 번, 패티는 누른 시각을 `verifyTimeTolerance`만큼 앞뒤로 돌려 본 결과에 주장이 들어 있으면 주장을 쓴다. 설거지는 접시 1장의 0.01%.
+- 시간 창 여유는 1라운드 게임에도 라운드당 값이 한 번 더해진다(기본 8.5초).
+- `FakeBunTime`은 번만 변조한다.
+
+### 확인
+- Unity가 만든 csproj와 같은 참조, 정의로 `dotnet build`: 게임과 에디터(테스트) 어셈블리 모두 오류 0개.
+- `MiniGameVerifierTests`와 `KitchenRulesTests`를 Unity 밖에서 리플렉션으로 실행: 59개 통과, 1개 실패. 실패한 `KitchenRulesTests.LastPlateGoesToFirstRequest`는 HEAD에서도 기대 문구("NO CLEAN PLATE - WASH DISHES")와 실제 문구("NO CLEAN PLATE ON THE STACK")가 달라 이번 작업 전부터 실패하던 것이다.
+- Unity 에디터에서의 컴파일, EditMode 테스트 실행, `Tools/Network Test` E2E, 실제 2인 플레이는 하지 않았다. 열린 에디터가 아직 다시 불러오지 않았다.
+
+### 알려진 한계
+- 시간 창 기본값(6초 + 2.5초/라운드)은 연출 길이로 어림한 값이다. 실제 플레이에서 `[Verify]` 로그의 overhead를 보고 보정해야 한다. 클라이언트가 크게 멈추면(프레임 시간 상한 0.33초를 넘는 정지) 정상 결과가 거부될 수 있다.
+- 손질에서 한 프레임에 칼질이 두 번 들어오면(아주 낮은 FPS) 간격 0으로 거부된다.
+- 설거지 결과가 거부되면 넣은 더러운 접시는 돌아오지 않는다. 쌓기 슬롯 사용 제한은 접속 해시에 없다. 봇처럼 실시간으로 기록을 만드는 공격, 들고 온 접시 수, 손 물건, 이동은 검증하지 않는다.

@@ -15,8 +15,10 @@ namespace BurgerCoop.Kitchen
         void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse);
         // Esc: 든 물건을 거쳐 온 자리 중 가장 최근의, 받을 수 있는 곳으로 되돌린다.
         void ReturnItem(ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse);
+        // result.log는 비호스트가 보내는 입력 기록이다. 호스트가 같은 Logic으로 다시 계산해 결과를 확인한다.
         void SubmitResult(int sessionId, MiniGameResult result);
-        void SubmitLeave(int sessionId, int partialValue);
+        // log: 마친 만큼을 인정하는 설거지의 입력 기록. 나머지는 null
+        void SubmitLeave(int sessionId, int partialValue, MiniGameLog log = null);
     }
 
     // 규칙을 직접 실행한다. 호스트 자신과 혼자 하기 모드가 쓴다.
@@ -47,7 +49,8 @@ namespace BurgerCoop.Kitchen
         public void SubmitResult(int sessionId, MiniGameResult result) =>
             Show(rules.Complete(HostPlayerId, sessionId, result.stars, result.value));
 
-        public void SubmitLeave(int sessionId, int partialValue) =>
+        // 호스트는 신뢰 기준이라 기록을 확인하지 않는다
+        public void SubmitLeave(int sessionId, int partialValue, MiniGameLog log = null) =>
             Show(rules.Leave(HostPlayerId, sessionId, partialValue));
 
         private void Show(string text)

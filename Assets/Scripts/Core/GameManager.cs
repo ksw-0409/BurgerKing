@@ -79,6 +79,8 @@ namespace BurgerCoop.Core
             State = new KitchenState(settings.startCleanPlates, settings.ToPricing(),
                                      settings.passSlotCount, settings.maxActiveOrders);
             Rules = new KitchenRules(State, settings.minPattyStars);
+            // 비호스트 결과 검증. 호스트 시계는 timeScale과 무관한 실제 시간이다.
+            Rules.EnableVerification(BuildVerifiers(), () => Time.realtimeSinceStartupAsDouble);
             random = settings.randomSeed == 0 ? new System.Random() : new System.Random(settings.randomSeed);
             orderTimer = 0f;
 
@@ -169,6 +171,46 @@ namespace BurgerCoop.Core
             session.ForceEnd();
             SetSideOrder(null);
             MatchEnded?.Invoke(result);
+        }
+
+        // 클라이언트가 띄우는 것과 같은 미니게임 프리팹의 설정으로 재현 검증기를 만든다.
+        // 하나라도 읽지 못하면 검증을 끄고(주장한 결과를 그대로 쓴다) 오류를 남긴다.
+        private MiniGameVerifierSet BuildVerifiers()
+        {
+            var bun = bunPrefab != null ? bunPrefab.GetComponent<BunMiniGame>() : null;
+            var patty = pattyPrefab != null ? pattyPrefab.GetComponent<PattyMiniGame>() : null;
+            var stack = stackPrefab != null ? stackPrefab.GetComponent<StackMiniGame>() : null;
+            var dish = dishPrefab != null ? dishPrefab.GetComponent<DishWashMiniGame>() : null;
+            var prep = prepPrefab != null ? prepPrefab.GetComponent<PrepChopMiniGame>() : null;
+            if (bun?.Settings == null || patty?.Settings == null || stack?.Settings == null || stack.View == null ||
+                dish?.Settings == null || prep?.Settings == null)
+            {
+                Debug.LogError("미니게임 프리팹 설정을 읽지 못해 결과 검증을 끕니다.", this);
+                return null;
+            }
+
+            float tolerance = settings.verifyTimeTolerance;
+            var b = bun.Settings;
+            var p = patty.Settings;
+            var s = stack.Settings;
+            var slotTypes = new IngredientType[stack.View.SlotCount];
+            var slotMaxUses = new int[slotTypes.Length];
+            for (int i = 0; i < slotTypes.Length; i++)
+            {
+                slotTypes[i] = stack.View.TypeOf(i);
+                slotMaxUses[i] = stack.View.GetMaxUses(i);
+            }
+
+            return new MiniGameVerifierSet(new TimeWindow(settings.verifyBaseOverhead, settings.verifyOverheadPerRound))
+                .Add(MiniGameType.Bun, new BunVerifier(b.markerSpeed, b.threeStarHalfWidth, b.twoStarHalfWidth,
+                    b.oneStarHalfWidth, b.timeLimit, tolerance))
+                .Add(MiniGameType.Patty, new PattyVerifier(p.baseAngularSpeed, p.speedMultiplierPerRound, p.zoneHalfWidth,
+                    p.perfectHalfWidth, p.minZoneStartAngle, p.endMargin, tolerance))
+                .Add(MiniGameType.Stack, new StackVerifier(s.timeLimit, s.threeStarMaxDistance, s.twoStarMaxDistance,
+                    s.oneStarMaxDistance, slotTypes, slotMaxUses))
+                .Add(MiniGameType.Dish, new DishVerifier(dish.Settings.WorkPerPlate, dish.Settings.maxStepPerFrame,
+                    settings.verifyMaxFps, KitchenRules.MaxPlatesPerWash))
+                .Add(MiniGameType.Prep, new PrepVerifier(prep.Settings.pressesPerServing, settings.verifyMinChopInterval));
         }
 
         private RecipeInfo PickRecipe()

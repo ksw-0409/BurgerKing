@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using BurgerCoop.Core;
 using BurgerCoop.Kitchen;
+using BurgerCoop.MiniGames;
 using UnityEngine;
 
 namespace BurgerCoop.Network
@@ -26,6 +27,8 @@ namespace BurgerCoop.Network
         [SerializeField] private GameObject playerPrefab;
         [SerializeField] private Vector2 hostStart = new Vector2(-4f, 0f);
         [SerializeField] private Vector2 clientStart = new Vector2(4f, 0f);
+        [Tooltip("시연용: 클라이언트가 미니게임 결과를 변조해 보낸다. 에디터와 개발 빌드에서만 동작하며 플레이 중 F9로 바꾼다")]
+        [SerializeField] private ResultTamperMode tamper = ResultTamperMode.None;
 
         private static GameManager Game => GameManager.Instance;
 
@@ -212,6 +215,21 @@ namespace BurgerCoop.Network
             Destroy(holder);
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // 시연용 변조 스위치. 인스펙터에서 바꾼 값도 바로 적용한다.
+        private void Update()
+        {
+            if (clientCommands == null) return;
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != null && keyboard.f9Key.wasPressedThisFrame)
+            {
+                tamper = ResultTamper.Next(tamper);
+                Game.Notify("TAMPER MODE: " + tamper);
+            }
+            clientCommands.Tamper = tamper;
+        }
+#endif
+
         private void LateUpdate()
         {
             if (peer == null) return;
@@ -373,14 +391,16 @@ namespace BurgerCoop.Network
                     int doneSession = reader.ReadInt32();
                     int stars = reader.ReadInt32();
                     int value = reader.ReadInt32();
+                    MiniGameLog doneLog = MiniGameLogCodec.TryRead(reader);
                     clientRecord.OnSessionClosed(doneSession);
-                    SendNotice(Game.Rules.Complete(ClientPlayerId, doneSession, stars, value));
+                    SendVerified(Game.Rules.CompleteVerified(ClientPlayerId, doneSession, stars, value, doneLog));
                     break;
                 case NetMessageType.MiniGameLeave:
                     int leaveSession = reader.ReadInt32();
                     int partial = reader.ReadInt32();
+                    MiniGameLog leaveLog = MiniGameLogCodec.TryRead(reader);
                     clientRecord.OnSessionClosed(leaveSession);
-                    SendNotice(Game.Rules.Leave(ClientPlayerId, leaveSession, partial));
+                    SendVerified(Game.Rules.LeaveVerified(ClientPlayerId, leaveSession, partial, leaveLog));
                     break;
             }
         }
@@ -402,6 +422,18 @@ namespace BurgerCoop.Network
             // 키네마틱 상대가 엉뚱한 자리에 생겼다가 움직이며 내 캐릭터를 밀지 않도록 호스트의 실제 자리에 만든다.
             SpawnRemote(hostPosition, HostCharacter);
             if (start.Rejoin) Game.Notify(RejoinedText);
+        }
+
+        // 검증한 결과를 상대에게 알린다. 교정이나 거부는 시연 때 보이도록 호스트 화면에도 띄우고 로그를 남긴다.
+        private void SendVerified(CompletionReport report)
+        {
+            if (report.Verified)
+            {
+                if (report.IsFlagged) Debug.LogWarning("[Verify] " + report.Detail, this);
+                else Debug.Log("[Verify] " + report.Detail, this);
+            }
+            if (report.IsFlagged) Game.Notify("PLAYER 2 " + report.Text);
+            SendNotice(report.Text);
         }
 
         private void SendNotice(string text)

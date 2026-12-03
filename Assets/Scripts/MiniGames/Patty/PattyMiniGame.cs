@@ -14,6 +14,7 @@ namespace BurgerCoop.MiniGames
         [SerializeField] private int fixedSeed = 1234;
 
         private PattyGrillLogic logic;
+        private PattyLog log;
         private bool pressRequested;
         private int seedOverride;
         private bool hasSeedOverride;
@@ -22,6 +23,8 @@ namespace BurgerCoop.MiniGames
 
         public MiniGameType Type => MiniGameType.Patty;
         public event Action<MiniGameResult> Completed;
+        public MiniGameLog Log => log;
+        public PattyGrillSettings Settings => settings;   // 호스트가 재현 검증기를 만들 때 읽는다
 
         // 서버가 정해준 시드를 쓰고 싶을 때 Begin 전에 호출한다.
         public void SetSeed(int seed)
@@ -48,6 +51,7 @@ namespace BurgerCoop.MiniGames
             logic = new PattyGrillLogic(Rounds, settings.baseAngularSpeed,
                 settings.speedMultiplierPerRound, settings.zoneHalfWidth, settings.perfectHalfWidth,
                 settings.minZoneStartAngle, settings.endMargin, seed);
+            log = new PattyLog();
 
             view.ResetAll(Rounds);
             pressRequested = false;
@@ -80,20 +84,26 @@ namespace BurgerCoop.MiniGames
                                             logic.GaugeAngle01, logic.GaugeRadius01);
                 pressRequested = false;   // 등장 연출 중에 눌린 입력은 버린다
 
+                float roundTime = 0f;   // 이 라운드에서 Logic에 들어간 시간
+                bool pressed = false;
                 while (logic.IsRoundActive)
                 {
                     if (pressRequested)
                     {
                         pressRequested = false;
+                        pressed = true;
+                        log.PressTimes.Add(roundTime);
                         logic.Press();
                     }
                     else
                     {
                         logic.Tick(Time.deltaTime);
+                        roundTime += Time.deltaTime;
                     }
                     view.SetNeedle(logic.NeedleAngle);
                     yield return null;
                 }
+                if (!pressed) log.PressTimes.Add(MiniGameLog.NoPress);   // 한 바퀴 돌아 탔다
 
                 view.HideGauge();
                 GetSideStatus(logic.RoundIndex, out float progress, out bool burnt);
@@ -113,6 +123,7 @@ namespace BurgerCoop.MiniGames
                 () => view.ShowStarsInstant(stars), settings.resultHold);
 
             var result = logic.GetResult();
+            result.log = log;
             Completed?.Invoke(result);
         }
 

@@ -18,6 +18,7 @@ namespace BurgerCoop.MiniGames
         public IReadOnlyList<IngredientType> Recipe => recipe;
         public IReadOnlyList<IngredientType> Stack => stack;
         public int Count => stack.Count;
+        public float Elapsed => elapsed;   // Tick으로 들어온 시간의 합. 입력 기록(StackLog)에 쓴다
         public bool IsFinished { get; private set; }
         public bool TimedOut { get; private set; }
         public bool Covered { get; private set; }   // 윗빵을 덮어서 끝났는지

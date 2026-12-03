@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BurgerCoop.Kitchen;
+using BurgerCoop.MiniGames;
 
 namespace BurgerCoop.Core
 {
@@ -52,10 +53,25 @@ namespace BurgerCoop.Core
         public int SessionId;      // 미니게임을 여는 경우의 세션 번호
         public int OrderId;
         public int Amount;         // 설거지: 닦을 접시 수, 손질: 다질 인분 수
+        public int Seed;           // 패티: 성공 구간을 정하는 시드. 호스트가 정해 재현 검증에 같은 값을 쓴다
         public bool HasServe;
         public ServeResult Serve;
 
         public static InteractOutcome Reject(string reason) => new InteractOutcome { Reason = reason };
+    }
+
+    // 검증을 거친 결과 처리. Text는 그 플레이어에게 보여줄 문구(없으면 null),
+    // Detail은 호스트 로그에 남길 판정 내용이다(검증하지 않았으면 null).
+    public struct CompletionReport
+    {
+        public string Text;
+        public bool Verified;
+        public VerifyResult Check;
+        public string Detail;
+
+        public bool IsFlagged => Verified && Check.Verdict != VerifyVerdict.Accepted;
+
+        public static CompletionReport Plain(string text) => new CompletionReport { Text = text };
     }
 
     // 장소 규칙과 미니게임 세션을 관리한다. 호스트에서만 실행하며, 클라이언트는 결과만 받는다.
@@ -67,7 +83,7 @@ namespace BurgerCoop.Core
         public const string CantPutBackReason = "CAN'T PUT IT BACK - SPOT TAKEN";
         public const string PlatesGoOnPlatePassReason = "PUT PLATES ON THE PLATE PASS";
         private const string NoCleanPlateReason = "NO CLEAN PLATE ON THE STACK";
-        private const int MaxPlatesPerWash = 64;   // 클라이언트가 보낸 닦은 접시 수의 상한
+        public const int MaxPlatesPerWash = 64;   // 클라이언트가 보낸 닦은 접시 수의 상한
         public const string ClosedReason = "KITCHEN CLOSED";
 
         private class Session
@@ -75,6 +91,9 @@ namespace BurgerCoop.Core
             public int PlayerId;
             public StationId Station;
             public Order Order;
+            public double StartedAt;   // 결과 검증의 시간 창 계산에 쓴다
+            public int Seed;
+            public int Amount;
         }
 
         private readonly KitchenState state;
@@ -83,6 +102,10 @@ namespace BurgerCoop.Core
         // 공용 자리에 놓인 물건이 그 전에 거쳐 온 자리. 집은 사람의 손으로 이어 준다. 호스트만 알면 된다.
         private readonly Dictionary<ItemSpot, ItemSpot[]> spotTrails = new Dictionary<ItemSpot, ItemSpot[]>();
         private int nextSessionId = 1;
+        private readonly Random seedRandom = new Random();
+        // 비호스트 결과 검증. 꺼져 있으면(null) CompleteVerified도 주장한 값을 그대로 쓴다.
+        private MiniGameVerifierSet verifiers;
+        private Func<double> clock;
 
         // minPattyStars: 이 별 수보다 적게 구운 패티는 버려지고 주문은 다시 패티를 기다린다
         public KitchenRules(KitchenState state, int minPattyStars = 2)
@@ -90,6 +113,15 @@ namespace BurgerCoop.Core
             this.state = state;
             this.minPattyStars = minPattyStars;
         }
+
+        // 비호스트 결과를 입력 기록으로 다시 계산해 판정한다. hostClock은 초 단위 호스트 시계다.
+        public void EnableVerification(MiniGameVerifierSet verifierSet, Func<double> hostClock)
+        {
+            verifiers = verifierSet;
+            clock = hostClock;
+        }
+
+        private double Now => clock != null ? clock() : 0.0;
 
         public static bool IsRuinedPatty(int stars, int minPattyStars) => stars < minPattyStars;
 
@@ -145,12 +177,86 @@ namespace BurgerCoop.Core
         }
 
         // 미니게임을 끝까지 했다. 세션 주인이 아니면 무시한다. 돌려주는 문구는 그 플레이어에게 보여줄 내용이다.
+        // 호스트 자신과 혼자 하기가 쓴다. 비호스트의 결과는 CompleteVerified로 받는다.
         public string Complete(int playerId, int sessionId, int stars, int value)
         {
             // 판이 끝난 뒤 도착한 결과는 반영하지 않는다 (결과창 숫자가 바뀌지 않게)
             if (state.IsClosed) return null;
             if (!TryCloseSession(playerId, sessionId, out var session)) return null;
+            return Apply(session, stars, value);
+        }
 
+        // 비호스트의 결과: 입력 기록을 같은 Logic으로 다시 계산한다. 주장과 다르면 호스트 값으로 교정하고,
+        // 불가능한 기록이면 결과를 버리고 선점을 풀어 다른 사람이 이어서 할 수 있게 한다.
+        public CompletionReport CompleteVerified(int playerId, int sessionId, int stars, int value, MiniGameLog log)
+        {
+            if (verifiers == null) return CompletionReport.Plain(Complete(playerId, sessionId, stars, value));
+            if (state.IsClosed) return default;
+            if (!TryCloseSession(playerId, sessionId, out var session)) return default;
+
+            VerifyResult check = verifiers.Verify(MiniGameOf(session.Station), log, ContextOf(session, stars, value));
+            string text = check.IsApplied ? Apply(session, check.Stars, check.Value) : Release(session, 0);
+            return Report(session, sessionId, stars, value, check, text);
+        }
+
+        // 도중에 나갔다. 설거지는 마친 만큼 반영하고, 주문 단계는 선점을 되돌린다. 손질은 다 다져야 인정한다.
+        public string Leave(int playerId, int sessionId, int partialValue)
+        {
+            if (!TryCloseSession(playerId, sessionId, out var session)) return null;
+            return Release(session, partialValue);
+        }
+
+        // 비호스트가 도중에 나갔다. 마친 만큼을 인정하는 설거지만 기록을 다시 계산한다.
+        public CompletionReport LeaveVerified(int playerId, int sessionId, int partialValue, MiniGameLog log)
+        {
+            if (verifiers == null) return CompletionReport.Plain(Leave(playerId, sessionId, partialValue));
+            if (!TryCloseSession(playerId, sessionId, out var session)) return default;
+            // 아무것도 닦지 않았다고 하면 확인할 것이 없다 (Esc를 바로 누른 경우)
+            if (session.Station != StationId.Dish || partialValue <= 0) return CompletionReport.Plain(Release(session, 0));
+
+            VerifyResult check = verifiers.Verify(MiniGameType.Dish, log, ContextOf(session, 0, partialValue));
+            string text = Release(session, check.IsApplied ? check.Value : 0);
+            return Report(session, sessionId, 0, partialValue, check, text);
+        }
+
+        private VerifyContext ContextOf(Session session, int claimedStars, int claimedValue) => new VerifyContext
+        {
+            Recipe = session.Order?.Recipe,
+            PattyRounds = session.Order != null ? PattyDonenessInfo.Rounds(session.Order.Info.Doneness) : 0,
+            Seed = session.Seed,
+            Amount = session.Amount,
+            Elapsed = Now - session.StartedAt,
+            ClaimedStars = claimedStars,
+            ClaimedValue = claimedValue,
+        };
+
+        // 교정과 거부는 그 플레이어 화면에 바로 보이도록 문구 앞에 붙인다.
+        private static CompletionReport Report(Session session, int sessionId, int stars, int value, VerifyResult check, string text)
+        {
+            switch (check.Verdict)
+            {
+                case VerifyVerdict.Corrected:
+                    text = text != null ? "RESULT CORRECTED - " + text : "RESULT CORRECTED";
+                    break;
+                case VerifyVerdict.Rejected:
+                    text = "RESULT REJECTED - " + check.Reason;
+                    break;
+            }
+            return new CompletionReport
+            {
+                Text = text,
+                Verified = true,
+                Check = check,
+                Detail = $"{session.Station} session {sessionId} player {session.PlayerId}: {check.Verdict} " +
+                         $"claimed {stars}/{value} host {check.Stars}/{check.Value} " +
+                         $"play {check.PlaySeconds:0.00}s elapsed {check.Elapsed:0.00}s overhead {check.Elapsed - check.PlaySeconds:0.00}s" +
+                         (check.Reason != null ? $" ({check.Reason})" : ""),
+            };
+        }
+
+        // 세션의 결과를 주방 상태에 반영한다.
+        private string Apply(Session session, int stars, int value)
+        {
             switch (session.Station)
             {
                 case StationId.Dish:
@@ -169,11 +275,9 @@ namespace BurgerCoop.Core
             }
         }
 
-        // 도중에 나갔다. 설거지는 마친 만큼 반영하고, 주문 단계는 선점을 되돌린다. 손질은 다 다져야 인정한다.
-        public string Leave(int playerId, int sessionId, int partialValue)
+        // 결과 없이 세션을 닫는다. 설거지는 마친 만큼 반영하고, 주문 단계는 선점을 되돌린다.
+        private string Release(Session session, int partialValue)
         {
-            if (!TryCloseSession(playerId, sessionId, out var session)) return null;
-
             switch (session.Station)
             {
                 case StationId.Dish:
@@ -183,6 +287,19 @@ namespace BurgerCoop.Core
                 default:
                     state.ReleaseClaim(session.Order, StepOf(session.Station));
                     return null;
+            }
+        }
+
+        private static MiniGameType MiniGameOf(StationId station)
+        {
+            switch (station)
+            {
+                case StationId.Bun: return MiniGameType.Bun;
+                case StationId.Patty: return MiniGameType.Patty;
+                case StationId.Stack: return MiniGameType.Stack;
+                case StationId.Dish: return MiniGameType.Dish;
+                case StationId.Prep: return MiniGameType.Prep;
+                default: return MiniGameType.None;
             }
         }
 
@@ -399,8 +516,10 @@ namespace BurgerCoop.Core
             switch (state.TryClaim(step, out Order order))
             {
                 case ClaimResult.Ok:
-                    int id = OpenSession(playerId, station, order);
-                    return new InteractOutcome { Accepted = true, SessionId = id, OrderId = order.Id };
+                    // 패티 성공 구간은 시드로 정해진다. 호스트가 정해야 결과를 같은 구간으로 재현할 수 있다
+                    int seed = station == StationId.Patty ? seedRandom.Next(1, int.MaxValue) : 0;
+                    int id = OpenSession(playerId, station, order, 0, seed);
+                    return new InteractOutcome { Accepted = true, SessionId = id, OrderId = order.Id, Seed = seed };
                 case ClaimResult.NoCleanPlate:
                     return InteractOutcome.Reject(NoCleanPlateReason);
                 case ClaimResult.TrayNotFull:
@@ -419,15 +538,18 @@ namespace BurgerCoop.Core
             return new InteractOutcome
             {
                 Accepted = true,
-                SessionId = OpenSession(playerId, station, null),
+                SessionId = OpenSession(playerId, station, null, amount),
                 Amount = amount,
             };
         }
 
-        private int OpenSession(int playerId, StationId station, Order order)
+        private int OpenSession(int playerId, StationId station, Order order, int amount, int seed = 0)
         {
             int id = nextSessionId++;
-            sessions[id] = new Session { PlayerId = playerId, Station = station, Order = order };
+            sessions[id] = new Session
+            {
+                PlayerId = playerId, Station = station, Order = order, StartedAt = Now, Seed = seed, Amount = amount,
+            };
             return id;
         }
 

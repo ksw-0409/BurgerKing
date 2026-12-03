@@ -15,17 +15,23 @@ namespace BurgerCoop.MiniGames
         private const int ServingsPerChop = 1;   // 들고 온 야채 하나가 1인분이다
 
         private PrepChopLogic logic;
+        private PrepLog log;
+        private float elapsed;
         private bool running;
         private bool finishing;
 
         public MiniGameType Type => MiniGameType.Prep;
         public event Action<MiniGameResult> Completed;
+        public MiniGameLog Log => log;
+        public PrepChopSettings Settings => settings;   // 호스트가 재현 검증기를 만들 때 읽는다
 
         public float Progress01 => logic != null ? logic.Progress01 : 0f;
 
         public void Begin()
         {
             logic = new PrepChopLogic(settings.pressesPerServing);
+            log = new PrepLog();
+            elapsed = 0f;
 
             view.Setup();
             view.SetChop(logic.Progress01);
@@ -43,9 +49,15 @@ namespace BurgerCoop.MiniGames
             Unsubscribe();
         }
 
+        private void Update()
+        {
+            if (running && !finishing) elapsed += Time.deltaTime;
+        }
+
         private void OnPressed()
         {
             if (!running || finishing || !logic.Press()) return;
+            log.PressTimes.Add(elapsed);
 
             view.PlayChop(logic.Presses);
             view.SetChop(logic.Progress01);
@@ -62,7 +74,7 @@ namespace BurgerCoop.MiniGames
 
             yield return view.PlayFinish();
             yield return new WaitForSeconds(settings.finishHold);
-            Completed?.Invoke(new MiniGameResult(MiniGameType.Prep, 0, 1f, ServingsPerChop));
+            Completed?.Invoke(new MiniGameResult(MiniGameType.Prep, 0, 1f, ServingsPerChop, log));
         }
 
         private void Unsubscribe()
