@@ -1110,6 +1110,7 @@ GameObject:
   - component: {fileID: 335315816}
   - component: {fileID: 335315815}
   - component: {fileID: 335315818}
+  - component: {fileID: 335315819}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -1235,6 +1236,20 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!114 &335315819
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 335315814}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e46e7e9b1916d1040bdb1c156b26a271, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Core.LetterboxCamera
+  referenceResolution: {x: 1920, y: 1080}
+  barColor: {r: 0, g: 0, b: 0, a: 1}
 --- !u!1 &405300295
 GameObject:
   m_ObjectHideFlags: 0
@@ -1635,6 +1650,7 @@ GameObject:
   - component: {fileID: 713678308}
   - component: {fileID: 713678307}
   - component: {fileID: 713678306}
+  - component: {fileID: 713678309}
   m_Layer: 0
   m_Name: Canvas
   m_TagString: Untagged
@@ -1732,6 +1748,18 @@ Canvas:
   m_SortingLayerID: 0
   m_SortingOrder: 0
   m_TargetDisplay: 0
+--- !u!114 &713678309
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 713678304}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b2860e79918e0c047a4aebc7ed182e22, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Core.LetterboxCanvas
 --- !u!1 &767168355
 GameObject:
   m_ObjectHideFlags: 0

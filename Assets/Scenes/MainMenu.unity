@@ -2474,6 +2474,7 @@ GameObject:
   - component: {fileID: 699295550}
   - component: {fileID: 699295549}
   - component: {fileID: 699295548}
+  - component: {fileID: 699295551}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -2555,6 +2556,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &699295551
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 699295547}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e46e7e9b1916d1040bdb1c156b26a271, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Core.LetterboxCamera
+  referenceResolution: {x: 1920, y: 1080}
+  barColor: {r: 0, g: 0, b: 0, a: 1}
 --- !u!1 &699854090
 GameObject:
   m_ObjectHideFlags: 0
@@ -5868,6 +5883,7 @@ GameObject:
   - component: {fileID: 1796675616}
   - component: {fileID: 1796675615}
   - component: {fileID: 1796675614}
+  - component: {fileID: 1796675618}
   m_Layer: 0
   m_Name: Canvas
   m_TagString: Untagged
@@ -5961,6 +5977,18 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0, y: 0}
+--- !u!114 &1796675618
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1796675613}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b2860e79918e0c047a4aebc7ed182e22, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BurgerCoop.Core.LetterboxCanvas
 --- !u!1 &1834090310
 GameObject:
   m_ObjectHideFlags: 0
