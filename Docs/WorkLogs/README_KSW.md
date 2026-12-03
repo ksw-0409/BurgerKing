@@ -1312,3 +1312,12 @@
 
 ### 확인
 - Unity 연결 도구(unity-mcp, Pipeline 패키지)를 쓸 수 없어 `Tools/Kitchen/Setup Item Icons` 메뉴를 실행하지 못했다. 에디터에서 메뉴를 한 번 실행해야 `ItemIconSet.asset`에 반영된다. 컴파일 확인과 플레이 확인은 하지 않았다.
+
+## 2026-12-03 야채 새 아이콘 실제 적용 (사용자 요청)
+
+### 구현
+- unity-mcp로 `Tools/Kitchen/Setup Item Icons` 메뉴를 실행했다. `Icon_HandlingFood.png`, `Icon_HandlingFood_-_.png`가 32 PPU, Point로 잘려 `veggie`, `veggie_chopped` 스프라이트가 생겼다.
+- `ItemIconSet.asset`의 `Veggie`는 `veggie`, `ChoppedVeggie`는 `veggie_chopped`로 놓인 모습과 들고 있는 모습 둘 다 연결된 것을 확인했다. 다른 물건 연결은 그대로다.
+
+### 확인
+- 콘솔 오류 없음. 플레이 화면 확인은 하지 않았다.
