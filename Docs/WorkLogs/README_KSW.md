@@ -1301,3 +1301,14 @@
 
 ### 확인
 - 컴파일 오류와 경고 없음. 반환구 칸(위에서 7번째 줄 오른쪽 끝)이 `tile_plates 1`인 것을 확인했다. 화면 확인은 하지 않았다.
+
+## 2026-12-03 야채 아이콘을 새 도트로 (사용자 요청)
+
+### 구현
+- 새로 들어온 한 칸짜리 그림 2장을 야채 아이콘으로 쓴다. `Icon_HandlingFood.png`(양상추와 토마토)는 `Veggie`, `Icon_HandlingFood_-_.png`(도마 위 다진 채소)는 `ChoppedVeggie`.
+- `ItemIconArtSetup`: 시트 하나만 자르던 `SliceSheet`가 경로와 칸 이름을 인자로 받게 해, 같은 방식(32 PPU, Point, 그림 부분만 감싸게 자르기)으로 새 그림 2장도 자른다. 스프라이트 이름은 `veggie`, `veggie_chopped`.
+- 새 그림은 시점이 하나뿐이라 놓인 모습과 들고 있는 모습에 같은 그림을 연결한다.
+- 메인 화면(`MainMenu.unity`) 장식 아이콘은 다른 물건도 예전 그림을 쓰고 있어 그대로 두었다.
+
+### 확인
+- Unity 연결 도구(unity-mcp, Pipeline 패키지)를 쓸 수 없어 `Tools/Kitchen/Setup Item Icons` 메뉴를 실행하지 못했다. 에디터에서 메뉴를 한 번 실행해야 `ItemIconSet.asset`에 반영된다. 컴파일 확인과 플레이 확인은 하지 않았다.
