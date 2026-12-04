@@ -38,6 +38,7 @@ MonoBehaviour:
   interactRange: 1.8
   minigameInputGuard: 0.25
   interactCooldown: 0.25
+  requestTimeoutSeconds: 5
   verifyBaseOverhead: 6
   verifyOverheadPerRound: 2.5
   verifyMaxFps: 300

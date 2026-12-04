@@ -14,6 +14,7 @@ namespace BurgerCoop.Network
     {
         private const float PlayerStateInterval = 0.05f;
         private const int ClientPlayerId = 1;
+        private const string RuleFailedReason = "REQUEST FAILED - TRY AGAIN";
         private const double UnstableAfterSeconds = 2.0;   // 끊김으로 판단하는 시간(5초)보다 먼저 알린다
         // 왼쪽에서 시작하는 호스트가 Boy, 오른쪽에서 시작하는 클라이언트가 Girl이다.
         private const PlayerCharacter HostCharacter = PlayerCharacter.Boy;
@@ -236,6 +237,8 @@ namespace BurgerCoop.Network
             if (peer == null) return;
 
             if (peer.IsConnected) FlushSnapshot();
+            // 응답이 오지 않는 요청을 거절로 풀어 상호작용이 잠긴 채 남지 않게 한다
+            clientCommands?.ExpirePending(Time.unscaledDeltaTime);
 
             if (peer.IsConnected && Game.MatchRunning)
             {
@@ -367,7 +370,7 @@ namespace BurgerCoop.Network
                 case NetMessageType.InteractRequest:
                     int requestId = reader.ReadInt32();
                     var station = (StationId)reader.ReadByte();
-                    InteractOutcome outcome = Game.Rules.Interact(ClientPlayerId, station);
+                    InteractOutcome outcome = RunRule(() => Game.Rules.Interact(ClientPlayerId, station), InteractOutcome.Reject);
                     // 응답이 닿기 전에 나가도 되돌릴 수 있게 호스트가 판정한 결과를 바로 기억한다.
                     if (outcome.Accepted && outcome.SessionId != 0) clientRecord.OnSessionOpened(outcome.SessionId);
                     if (outcome.Accepted && outcome.HasServe) clientRecord.SetHeld(ItemStack.Empty, null);
@@ -382,9 +385,9 @@ namespace BurgerCoop.Network
                     var spot = (ItemSpot)reader.ReadByte();
                     ItemStack held = NetMessages.ReadStack(reader);
                     ItemSpot[] trail = NetMessages.ReadTrail(reader);
-                    ItemOutcome itemOutcome = mode == ItemRequestMode.PutBack
+                    ItemOutcome itemOutcome = RunRule(() => mode == ItemRequestMode.PutBack
                         ? Game.Rules.ReturnItem(held, trail)
-                        : Game.Rules.UseSpot(spot, held, trail);
+                        : Game.Rules.UseSpot(spot, held, trail), ItemOutcome.Reject);
                     if (itemOutcome.Accepted) clientRecord.SetHeld(itemOutcome.Held, itemOutcome.Trail);
 
                     // 칸 그림이 손의 물건과 같은 순간에 바뀌도록 상태를 먼저 보낸다.
@@ -409,6 +412,21 @@ namespace BurgerCoop.Network
             }
         }
 
+        // 클라이언트 요청의 규칙 판정. 예외로 끝나도 응답은 보내야 클라이언트가 기다리며 잠기지 않으므로 거절로 바꾼다.
+        // 도중에 바뀐 주방 상태는 이어서 보내는 스냅샷이 클라이언트에 전한다.
+        private T RunRule<T>(Func<T> rule, Func<string, T> reject)
+        {
+            try
+            {
+                return rule();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e, this);
+                return reject(RuleFailedReason);
+            }
+        }
+
         // 클라이언트: 호스트가 정해 준 자리, 물건, 남은 시간으로 판에 들어간다. 판 도중 재접속도 같은 길이다.
         private void StartClientMatch(MatchStartMessage start)
         {
@@ -416,7 +434,7 @@ namespace BurgerCoop.Network
             Vector2 position = valid ? new Vector2(start.X, start.Y) : clientStart;
             Vector2 hostPosition = valid ? new Vector2(start.HostX, start.HostY) : hostStart;
 
-            clientCommands = new ClientCommands(peer);
+            clientCommands = new ClientCommands(peer, Game.Settings.requestTimeoutSeconds);
             session.MatchInProgress = true;
             SetCharacter(localPlayer, ClientCharacter);
             BeginLocalPlay(position);

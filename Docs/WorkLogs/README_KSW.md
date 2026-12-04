@@ -775,7 +775,7 @@
 - 원본 HTML은 scratchpad의 `net_doc.html`이고, Edge 헤드리스로 PDF로 변환했다.
 
 ### 문서를 쓰며 찾은 문제 (수정하지 않음)
-- 호스트가 클라이언트 요청을 처리하다 예외가 나면 `HandleMessage`가 잡기만 하고 응답을 보내지 않는다. 클라이언트는 `HasPendingRequest`가 계속 true라 상호작용을 더 할 수 없다.
+- 호스트가 클라이언트 요청을 처리하다 예외가 나면 `HandleMessage`가 잡기만 하고 응답을 보내지 않는다. 클라이언트는 `HasPendingRequest`가 계속 true라 상호작용을 더 할 수 없다. -> 해결됨 (2026-12-04 클라이언트 상호작용 잠김 수정)
 - 손에 든 물건은 클라이언트가 요청에 실어 보내고 호스트가 그대로 믿는다. 설거지 결과 수도 64까지만 막고 실제로 들고 온 수와 비교하지 않는다.
 - 재접속을 넣으려면 떠난 플레이어의 세션(주문 선점)과 손에 든 물건(특히 접시)을 정리하는 처리가 필요하다.
 
@@ -1358,3 +1358,24 @@
 - `WRONG ROUND COUNT`, `WRONG CHOP COUNT`처럼 개수가 맞지 않는 기록은 형식 깨짐이 아니라 조작(Tampered)으로 분류된다.
 - 비호스트는 호스트가 보낸 깨진 패킷을 의심하지 않는다(로그만 남김).
 - 기존 영어 `Notify` 문구는 여전히 화면에 나오지 않는다.
+
+## 2026-12-04 클라이언트 상호작용 잠김 수정 (사용자 요청)
+
+2026-11-08 기록의 "호스트가 클라이언트 요청을 처리하다 예외가 나면 응답을 보내지 않는다" 문제를 고쳤다.
+
+### 구현
+- 호스트 `NetworkGame.DispatchOnHost`: `InteractRequest`, `ItemRequest`의 규칙 호출(`Interact`, `UseSpot`, `ReturnItem`)을 `RunRule`로 감쌌다. 예외가 나면 `Debug.LogException`으로 남기고 기존 `InteractOutcome.Reject`/`ItemOutcome.Reject`("REQUEST FAILED - TRY AGAIN")를 같은 requestId로 보낸다. 메시지 형식은 그대로라 `ProtocolVersion`은 올리지 않았다(15 유지).
+- 클라이언트 `ClientCommands`: 응답 대기 시간 제한. `ExpirePending(deltaTime)`을 `NetworkGame.LateUpdate`에서 매 프레임 부르고, 제한 시간이 지나면 대기를 풀고 거절("NO RESPONSE FROM HOST")로 콜백한다.
+  - 제한 시간은 `KitchenSettings.requestTimeoutSeconds`(기본 5초, 최소 1초, "요청 응답 (2인 협동)" 묶음). 에셋에도 값을 넣었다. 각자 로컬 값이라 접속 해시에는 넣지 않았다.
+  - 늦게 온 응답: `pendingRequestId`를 그대로 두므로 다음 요청 전에는 콜백이 비어서, 다음 요청 뒤에는 번호가 달라서 기존 비교로 버려진다.
+  - 포기한 상호작용이 늦게 수락되어 미니게임 세션이 열려 있으면, 클라이언트는 그 미니게임을 열지 않았으므로 바로 `SubmitLeave(세션, 0)`을 보내 주문 선점을 푼다(값 0이면 검증 없이 해제된다).
+- 거절 처리 확인: `Station.Interact`와 `ItemSpots.Apply`는 거절이면 알림만 띄우고 손의 물건, 자취, 활동을 바꾸지 않는다. 호스트도 수락일 때만 `clientRecord`를 바꾸므로 거절 응답으로 양쪽 손 기록이 어긋나지 않는다.
+
+### 확인
+- Unity csproj로 `dotnet build`(에디터 어셈블리, 게임 어셈블리 포함): 오류 0개, 경고 4개는 기존 `ItemIconSet`.
+- 플레이 테스트, Unity 에디터 컴파일, `Tools/Network Test` E2E는 하지 않았다(사용자가 직접 플레이 테스트).
+
+### 알려진 한계
+- 규칙이 상태를 일부 바꾼 뒤 예외가 나면 그 변경은 되돌리지 않는다. 바뀐 주방 상태는 스냅샷으로 클라이언트에 전해지지만, 예를 들어 전달대에서 꺼낸 직후 예외가 나면 그 물건은 사라진다.
+- 제한 시간이 지난 뒤 늦게 수락된 물건 요청(놓기, 집기, 되돌리기)은 되돌리지 않는다. 호스트는 옮겼는데 클라이언트 손은 그대로라 물건이 사라지거나 겹칠 수 있다. 호스트가 이제 예외에도 응답하므로 5초 넘게 응답이 늦는 경우(연결이 거의 끊긴 상태)에만 생긴다.
+- 형식이 깨진 요청 패킷(requestId를 읽기 전후의 `EndOfStreamException`)은 여전히 응답 없이 버리며, 이 경우는 클라이언트 시간 제한으로 풀린다.

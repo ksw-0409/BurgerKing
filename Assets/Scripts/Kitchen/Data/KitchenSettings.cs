@@ -69,6 +69,11 @@ namespace BurgerCoop.Kitchen
         [Tooltip("미니게임이 끝난 뒤 이 시간 동안은 새 상호작용을 받지 않는다")]
         [Min(0f)] public float interactCooldown = 0.25f;
 
+        [Header("요청 응답 (2인 협동)")]
+        [Tooltip("클라이언트가 상호작용, 물건 요청의 응답을 기다리는 최대 시간(초). 지나면 거절로 보고 다시 상호작용할 수 있게 한다. " +
+                 "너무 짧으면 느린 연결에서 호스트가 수락한 요청을 클라이언트가 거절로 처리해 손의 물건이 어긋날 수 있다")]
+        [Min(1f)] public float requestTimeoutSeconds = 5f;
+
         [Header("결과 검증 (2인 협동: 호스트가 비호스트의 입력 기록을 다시 계산한다)")]
         [Tooltip("등장/결과/퇴장 연출과 왕복 지연을 합친 여유 (초). 결과가 기록의 플레이 시간보다 이보다 더 늦게 오면 거부한다")]
         [Min(0f)] public float verifyBaseOverhead = 6f;
