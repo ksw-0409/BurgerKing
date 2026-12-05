@@ -94,7 +94,7 @@ namespace BurgerCoop.Kitchen
         // 번/패티: 호스트가 선점해 준 주문으로 연다. 끝나면 별을 보낸다. 중간에 나갈 수 없다.
         // 결과물은 호스트가 조리대 위에 올리고(StationOutput이 띄운다), 플레이어가 E로 집어 간다.
         // 잘못 구운 패티는 결과물이 없어 고기를 다시 가져와 새로 구워야 한다.
-        // 미니게임이 실제로 열렸을 때만 들고 온 재료를 쓴다. 호스트가 거절하면 재료는 손에 그대로 남는다.
+        // 들고 온 재료는 호스트가 세션을 열 때 손에서 가져간다. 미니게임을 열지 못해 나가기를 보내면 호스트가 손에 돌려준다.
         private void RunStep(PlayerAvatar player, InteractOutcome outcome, GameObject prefab, PlayerActivity activity,
                              Action<IMiniGame, Order> configure)
         {
@@ -112,11 +112,7 @@ namespace BurgerCoop.Kitchen
                 Game.Commands.SubmitResult(outcome.SessionId, result);
             });
 
-            if (started)
-            {
-                player.SetHeld(CarryItem.None);
-                Game.SetSideOrder(order);   // 번/패티는 몇 번 주문인지만 띄워 둔다
-            }
+            if (started) Game.SetSideOrder(order);   // 번/패티는 몇 번 주문인지만 띄워 둔다
             else Game.Commands.SubmitLeave(outcome.SessionId, 0);
         }
 
@@ -142,12 +138,11 @@ namespace BurgerCoop.Kitchen
             else Game.Commands.SubmitLeave(outcome.SessionId, 0);
         }
 
-        // 설거지: 들고 온 더러운 접시를 전부 설거지통에 넣고 연다. 닦은 접시는 싱크대 위에 깨끗한 접시로 남는다.
-        // Esc로 나가면 다 닦은 접시만 인정되고, 덜 닦은 접시는 손에 돌려준다.
+        // 설거지: 호스트가 손에서 가져간 더러운 접시(outcome.Amount장)를 설거지통에 넣고 연다. 닦은 접시는 싱크대 위에 깨끗한 접시로 남는다.
+        // Esc로 나가면 다 닦은 접시만 인정되고, 덜 닦은 접시는 호스트가 손에 돌려준다.
         private void RunDish(PlayerAvatar player, InteractOutcome outcome)
         {
-            int plates = player.HeldCount;
-            ItemSpot[] trail = player.HeldTrail;   // 덜 닦은 접시를 돌려줄 때 원래 자취도 같이 돌려준다
+            int plates = outcome.Amount;
             bool started = Game.Session.Begin(Game.DishPrefab, player, PlayerActivity.Washing,
                 configure: g => ((DishWashMiniGame)g).SetDirtyPlates(plates),
                 onResult: result => Game.Commands.SubmitResult(outcome.SessionId,
@@ -156,29 +151,21 @@ namespace BurgerCoop.Kitchen
                 {
                     int cleaned = Mathf.Min(((DishWashMiniGame)g).PlatesCleaned, plates);
                     Game.Commands.SubmitLeave(outcome.SessionId, cleaned, g.Log);
-                    if (plates > cleaned) player.SetHeld(new ItemStack(CarryItem.DirtyPlate, plates - cleaned), trail);
                 });
 
-            if (started) player.SetHeld(CarryItem.None);
-            else Game.Commands.SubmitLeave(outcome.SessionId, 0);
+            if (!started) Game.Commands.SubmitLeave(outcome.SessionId, 0);
         }
 
-        // 재료 손질: 들고 온 야채 하나를 다진다. 다진 야채는 도마 위에 남는다. 미니게임이 열리면 야채를 쓰고,
-        // 다 다지기 전에 Esc로 나가면 다진 게 없으니 야채를 손에 돌려준다.
+        // 재료 손질: 들고 온 야채 하나를 다진다. 다진 야채는 도마 위에 남는다. 야채는 호스트가 세션을 열 때 가져가고,
+        // 다 다지기 전에 Esc로 나가면 다진 게 없으니 호스트가 야채를 손에 돌려준다.
         private void RunPrep(PlayerAvatar player, InteractOutcome outcome)
         {
-            ItemSpot[] trail = player.HeldTrail;
             bool started = Game.Session.Begin(Game.PrepPrefab, player, PlayerActivity.Chopping,
                 configure: null,
                 onResult: result => Game.Commands.SubmitResult(outcome.SessionId, result),
-                onLeave: g =>
-                {
-                    Game.Commands.SubmitLeave(outcome.SessionId, 0);
-                    player.SetHeld(new ItemStack(CarryItem.Veggie, 1), trail);
-                });
+                onLeave: g => Game.Commands.SubmitLeave(outcome.SessionId, 0));
 
-            if (started) player.SetHeld(CarryItem.None);
-            else Game.Commands.SubmitLeave(outcome.SessionId, 0);
+            if (!started) Game.Commands.SubmitLeave(outcome.SessionId, 0);
         }
     }
 }

@@ -8,7 +8,7 @@ namespace BurgerCoop.MiniGames
         public IReadOnlyList<IngredientType> Recipe;   // 쌓기: 주문 레시피
         public int PattyRounds;                        // 패티: 주문의 굽기 (라운드 수)
         public int Seed;                               // 패티: 세션을 열 때 호스트가 정한 시드
-        public int Amount;                             // 손질: 다질 인분 수
+        public int Amount;                             // 손질: 다질 인분 수, 설거지: 손에서 가져간 접시 수
         public double Elapsed;                         // 세션을 연 뒤 결과가 도착하기까지 호스트 시계로 흐른 시간
         public int ClaimedStars;                       // 클라이언트가 주장한 값. 경계 오차 허용 판단에만 쓴다
         public int ClaimedValue;

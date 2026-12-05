@@ -27,6 +27,8 @@ namespace BurgerCoop.MiniGames
         {
             if (!(log is DishLog dish)) return ReplayResult.Broken("WRONG LOG");
             if (dish.Plates <= 0 || dish.Plates > maxPlates) return ReplayResult.Invalid("PLATE COUNT OUT OF RANGE");
+            // 닦을 접시 수는 호스트가 손에서 가져간 수다. 다르게 적은 기록은 접시를 만들어 내려는 것이다
+            if (context.Amount > 0 && dish.Plates != context.Amount) return ReplayResult.Invalid("PLATE COUNT MISMATCH");
             if (!VerifyMath.IsFinite(dish.PlaySeconds) || dish.PlaySeconds < 0f) return ReplayResult.Invalid("BAD PLAY TIME");
             if (dish.Frames.Count != dish.Distances.Count) return ReplayResult.Broken("BROKEN LOG");
             if ((dish.Frames.Count - 1) * DishLog.BucketSeconds > dish.PlaySeconds + TimeEpsilon)

@@ -38,18 +38,21 @@ namespace BurgerCoop.Network
             peer.SendReliable(NetMessages.InteractRequest(pendingRequestId, station));
         }
 
-        public void UseSpot(ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
-            SendItemRequest(ItemRequestMode.UseSpot, spot, held, trail, onResponse);
+        public void UseSpot(ItemSpot spot, Action<ItemOutcome> onResponse) =>
+            SendItemRequest(ItemRequestMode.UseSpot, spot, CarryItem.None, onResponse);
 
-        public void ReturnItem(ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse) =>
-            SendItemRequest(ItemRequestMode.PutBack, ItemSpot.Storage, held, trail, onResponse);
+        public void ReturnItem(Action<ItemOutcome> onResponse) =>
+            SendItemRequest(ItemRequestMode.PutBack, ItemSpot.Storage, CarryItem.None, onResponse);
 
-        private void SendItemRequest(ItemRequestMode mode, ItemSpot spot, ItemStack held, ItemSpot[] trail, Action<ItemOutcome> onResponse)
+        public void UseStorage(CarryItem item, Action<ItemOutcome> onResponse) =>
+            SendItemRequest(ItemRequestMode.Storage, ItemSpot.Storage, item, onResponse);
+
+        private void SendItemRequest(ItemRequestMode mode, ItemSpot spot, CarryItem storageItem, Action<ItemOutcome> onResponse)
         {
             pendingRequestId = nextRequestId++;
             pendingElapsed = 0f;
             pendingItemCallback = onResponse;
-            peer.SendReliable(NetMessages.ItemRequest(pendingRequestId, mode, spot, held, trail));
+            peer.SendReliable(NetMessages.ItemRequest(pendingRequestId, mode, spot, storageItem));
         }
 
         // 시연용 결과 변조. 에디터와 개발 빌드에서만 동작한다 (ResultTamper 참고).

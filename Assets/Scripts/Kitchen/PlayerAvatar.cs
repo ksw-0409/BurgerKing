@@ -33,7 +33,8 @@ namespace BurgerCoop.Kitchen
             ActivityChanged?.Invoke(activity);
         }
 
-        // 손에 든 물건과 개수. 플레이어 각자의 상태라 호스트의 주방 상태에는 없다. 접시만 여러 장을 든다.
+        // 손에 든 물건과 개수. 원본은 호스트의 주방 상태(KitchenState)이고, 여기 값은 NetworkGame이 맞추는 표시용 사본이다.
+        // 접시만 여러 장을 든다.
         public CarryItem Held => HeldStack.Item;
         public int HeldCount => HeldStack.Count;
         public ItemStack HeldStack { get; private set; }

@@ -5,7 +5,7 @@ using UnityEngine;
 namespace BurgerCoop.Kitchen
 {
     // 재료 창고 한 칸. E로 물건을 집거나 같은 물건을 도로 내려놓는다.
-    // 들고 있는 물건은 플레이어 각자의 상태라 호스트에 묻지 않고 바로 처리한다. 창고 재고는 무한이다.
+    // 손의 물건은 호스트가 원본을 가지므로 창고도 호스트에 요청한다. 창고 재고는 무한이다.
     // 아이콘은 띄우지 않는다. 내가 가까이 와서 쓸 수 있으면 창고 타일에 노란 테두리를 깜빡여 어느 창고인지 알린다.
     // 노랑은 들고 있는 물건의 목적지를 뜻하는 초록 테두리(DestinationOutline)와 구분하려고 쓴다.
     public class ItemStorage : MonoBehaviour, IItemSpot
@@ -53,17 +53,18 @@ namespace BurgerCoop.Kitchen
             return HandsFullReason;
         }
 
+        // 손의 물건은 호스트가 정하므로 호스트에 묻는다. 바뀐 손은 상태로 받아 그린다.
         public void Use(PlayerAvatar player)
         {
-            if (player.Held == CarryItem.None) player.SetHeld(new ItemStack(item, 1), StorageTrail);
-            else if (player.Held == item) player.SetHeld(CarryItem.None);
-            else GameManager.Instance.Notify(HandsFullReason);
+            var game = GameManager.Instance;
+            if (game.Commands == null || game.Commands.HasPendingRequest) return;
+            game.Commands.UseStorage(item, outcome =>
+            {
+                if (!outcome.Accepted && !string.IsNullOrEmpty(outcome.Reason)) game.Notify(outcome.Reason);
+            });
         }
 
         private string ItemName => CarryItemNames.Of(item);
-
-        // 창고에서 꺼낸 물건은 Esc로 내려놓으면 창고로 돌아간다
-        private static readonly ItemSpot[] StorageTrail = { ItemSpot.Storage };
 
         private void OnEnable()
         {

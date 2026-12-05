@@ -27,11 +27,34 @@ namespace BurgerCoop.Tests
             foreach (var item in KitchenState.TrayItems) state.TryPlaceOnTray(item);
         }
 
-        // 가짜 호스트의 시작 상태: 처음부터, 기본 시작 자리, 빈손
+        // 가짜 호스트의 시작 상태: 처음부터, 기본 시작 자리. 손의 물건은 스냅샷으로 간다
         private static readonly MatchStartMessage FakeStart = new MatchStartMessage
         {
-            TimeLeft = -1f, X = 4f, Y = 0f, HostX = -4f, HostY = 0f, Held = ItemStack.Empty, Trail = ItemTrail.Empty,
+            TimeLeft = -1f, X = 4f, Y = 0f, HostX = -4f, HostY = 0f,
         };
+
+        private const int ClientPlayer = 1;
+
+        // 손의 물건은 호스트 상태가 원본이다. 가짜 상대가 장소를 쓰기 전에 필요한 물건을 상태에 바로 쥐여 준다
+        // (창고와 전달대를 거치는 과정은 KitchenRulesTests가 확인한다). 설거지는 접시 1장이다.
+        private static void GiveClientItemFor(KitchenState state, StationId station)
+        {
+            CarryItem item = NeededItem(station);
+            if (item != CarryItem.None) state.SetHeld(ClientPlayer, new ItemStack(item, 1), null);
+        }
+
+        private static CarryItem NeededItem(StationId station)
+        {
+            switch (station)
+            {
+                case StationId.Bun: return CarryItem.Bun;
+                case StationId.Patty: return CarryItem.Meat;
+                case StationId.Prep: return CarryItem.Veggie;
+                case StationId.Dish: return CarryItem.DirtyPlate;
+                case StationId.Serve: return CarryItem.Burger;
+                default: return CarryItem.None;
+            }
+        }
 
         private static GameManager Game => GameManager.Instance;
         private static double Now => EditorApplication.timeSinceStartup;
@@ -217,6 +240,7 @@ namespace BurgerCoop.Tests
             {
                 activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Moving;
                 if (station == StationId.Stack) FillTray(Game.State);   // 쌓기 전에 번, 야채, 패티를 쌓기대에 놓는다
+                GiveClientItemFor(Game.State, station);
                 hasResponse = false;
                 peer.SendReliable(NetMessages.InteractRequest(++requestId, station));
                 deadline = Now + StepTimeout;
@@ -239,7 +263,9 @@ namespace BurgerCoop.Tests
                 }
                 if (station == StationId.Dish)
                 {
-                    Game.Commands.Interact(StationId.Dish, o => Debug.Log(Tag + "host at busy sink: " + o.Reason));
+                    Game.State.SetHeld(HostCommands.HostPlayerId, new ItemStack(CarryItem.DirtyPlate, 1), null);
+                    Game.Commands.Interact(StationId.Dish, o => Debug.Log(Tag + "host at busy sink: " + o.Reason + " (expected SINK IN USE)"));
+                    Game.State.SetHeld(HostCommands.HostPlayerId, ItemStack.Empty, null);
                 }
 
                 // 설거지 결과 값은 닦은 접시 수다. 테스트에서는 1장을 닦았다고 보낸다.
@@ -311,12 +337,10 @@ namespace BurgerCoop.Tests
                     sessionId = NetMessages.ReadInteractOutcome(r).SessionId;
                 }
             };
-            peer.SendReliable(NetMessages.ClientHeld(new ItemStack(CarryItem.Bun, 1), new[] { ItemSpot.Storage }));
+            Game.State.SetHeld(ClientPlayer, new ItemStack(CarryItem.Bun, 1), new[] { ItemSpot.Storage });
             peer.SendReliable(NetMessages.InteractRequest(1, StationId.Bun));
-            yield return Wait(0.5, () => peer.Update(Now));
-            peer.SendReliable(NetMessages.ClientHeld(ItemStack.Empty, null));   // 미니게임이 열리며 번을 썼다
-            yield return Wait(0.5, () => peer.Update(Now));
-            Debug.Log($"{Tag}client bun session={sessionId} hostBunFree={KitchenRules.UnavailableReason(Game.State, StationId.Bun) == null}");
+            yield return Wait(1.0, () => peer.Update(Now));
+            Debug.Log($"{Tag}client bun session={sessionId} clientHand={Game.State.HeldOf(ClientPlayer).Item} (expected None: 미니게임이 열리며 번을 썼다)");
 
             // 말없이 사라짐: Bye 없이 UDP를 닫고 더 이상 갱신하지 않는다. TCP 하트비트가 끊겨 5초 뒤 끊김이 되어야 한다.
             // (TCP 소켓까지 닫으면 운영체제가 바로 알려 주므로 시간 초과 경로를 확인할 수 없다.)
@@ -332,6 +356,7 @@ namespace BurgerCoop.Tests
 
             // 호스트는 혼자서도 상호작용할 수 있고, 풀린 번 선점을 다시 잡을 수 있어야 한다.
             InteractOutcome hostBun = default;
+            Game.State.SetHeld(HostCommands.HostPlayerId, new ItemStack(CarryItem.Bun, 1), null);
             Game.Commands.Interact(StationId.Bun, o => hostBun = o);
             Debug.Log($"{Tag}host bun after client left: accepted={hostBun.Accepted} reason={hostBun.Reason}");
             if (hostBun.SessionId != 0) Game.Commands.SubmitLeave(hostBun.SessionId, 0);
@@ -342,13 +367,16 @@ namespace BurgerCoop.Tests
             Game.Message += watchRejoin;
             bool gotStart = false;
             MatchStartMessage start = default;
+            var rejoinReplica = new KitchenState(0, PricingRules.Default);
             var again = NetPeer.Client(new UdpTransport(0), ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
             again.Connected += () => again.SendReliable(NetMessages.ClientReady());
             again.ReliableReceived += payload =>
             {
                 using (var r = new BinaryReader(new MemoryStream(payload)))
                 {
-                    if ((NetMessageType)r.ReadByte() != NetMessageType.MatchStart) return;
+                    var type = (NetMessageType)r.ReadByte();
+                    if (type == NetMessageType.StateSnapshot) rejoinReplica.ApplySnapshot(NetMessages.ReadStateSnapshot(r), Game.ResolveRecipe);
+                    if (type != NetMessageType.MatchStart) return;
                     start = NetMessages.ReadMatchStart(r);
                     gotStart = true;
                 }
@@ -360,7 +388,7 @@ namespace BurgerCoop.Tests
                 yield return null;
             }
             yield return Wait(0.3, () => again.Update(Now));
-            Debug.Log($"{Tag}rejoin: got={gotStart} rejoin={start.Rejoin} held={start.Held.Item}x{start.Held.Count} pos=({start.X:F2},{start.Y:F2}) timeLeft={start.TimeLeft:F1} hostTime={Game.TimeLeft:F1} notify={rejoinedText} remoteShown={net.Remote.gameObject.activeSelf}");
+            Debug.Log($"{Tag}rejoin: got={gotStart} rejoin={start.Rejoin} held={rejoinReplica.HeldOf(ClientPlayer).Item}x{rejoinReplica.HeldOf(ClientPlayer).Count} (expected Bunx1) pos=({start.X:F2},{start.Y:F2}) timeLeft={start.TimeLeft:F1} hostTime={Game.TimeLeft:F1} notify={rejoinedText} remoteShown={net.Remote.gameObject.activeSelf}");
             Game.Message -= watch;
             Game.Message -= watchRejoin;
             again.Dispose();
@@ -541,6 +569,7 @@ namespace BurgerCoop.Tests
             IEnumerator Request(StationId station)
             {
                 hasResponse = false;
+                GiveClientItemFor(Game.State, station);
                 peer.SendReliable(NetMessages.InteractRequest(++requestId, station));
                 double until = Now + StepTimeout;
                 while (!hasResponse && Now < until)
@@ -635,6 +664,7 @@ namespace BurgerCoop.Tests
                     if (type == NetMessageType.ClientReady)
                     {
                         state.TryAddOrder(Game.ResolveRecipe(0), out _);
+                        GiveClientItemFor(state, StationId.Bun);   // 번 자르기는 번을 들고 있어야 한다
                         peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
                         peer.SendReliable(NetMessages.MatchStart(FakeStart));
                         return;
@@ -664,7 +694,7 @@ namespace BurgerCoop.Tests
 
             var avatar = GameObject.Find("Player").GetComponent<PlayerAvatar>();
             yield return Wait(0.5, pump);
-            avatar.SetHeld(CarryItem.Bun);   // 번 자르기는 번을 들고 있어야 한다
+            Debug.Log($"{Tag}client hand from snapshot={avatar.Held} (expected Bun)");
             Find(StationId.Bun).Interact(avatar);
             while (!Game.Session.IsPlaying && Now < deadline)
             {
@@ -729,6 +759,7 @@ namespace BurgerCoop.Tests
                     if (type == NetMessageType.ClientReady)
                     {
                         state.TryAddOrder(Game.ResolveRecipe(0), out _);
+                        GiveClientItemFor(state, StationId.Bun);   // 번 자르기는 번을 들고 있어야 한다
                         sendSnapshot();
                         peer.SendReliable(NetMessages.MatchStart(FakeStart));
                     }
@@ -782,7 +813,7 @@ namespace BurgerCoop.Tests
             Debug.Log($"{Tag}orders at start: {Describe(Game.State)}");
 
             // 2) 실제 번 미니게임: 입력 없이 시간 초과로 끝나고 결과가 신뢰성 전송으로 호스트에 가야 한다.
-            avatar.SetHeld(CarryItem.Bun);   // 번 자르기는 번을 들고 있어야 한다
+            Debug.Log($"{Tag}client hand from snapshot={avatar.Held} (expected Bun)");
             Find(StationId.Bun).Interact(avatar);
             deadline = Now + StepTimeout;
             while (!Game.Session.IsPlaying && Now < deadline)
@@ -806,6 +837,8 @@ namespace BurgerCoop.Tests
                 InteractOutcome outcome = default;
                 bool got = false;
                 if (station == StationId.Stack) FillTray(state);
+                GiveClientItemFor(state, station);
+                sendSnapshot();
                 Game.Commands.Interact(station, o => { outcome = o; got = true; });
                 deadline = Now + StepTimeout;
                 while (!got && Now < deadline)

@@ -102,8 +102,17 @@ namespace BurgerCoop.Core
             timeLeft = startTimeLeft >= 0f ? Mathf.Min(startTimeLeft, settings.matchDurationSeconds) : settings.matchDurationSeconds;
 
             if (!authority) return;
+            Rules.SetStorageItems(StorageItemsInScene());
             orderTimer = 0f;
             for (int i = 0; i < settings.initialOrders; i++) State.TryAddOrder(PickRecipe(), out _);
+        }
+
+        // 창고에서 꺼낼 수 있는 물건은 씬에 놓인 창고 칸이 정한다. 두 쪽 씬은 같다.
+        private static IEnumerable<CarryItem> StorageItemsInScene()
+        {
+            var items = new List<CarryItem>();
+            foreach (var storage in ItemStorage.All) items.Add(storage.Item);
+            return items;
         }
 
         public static string ServedText(ServeResult result) =>

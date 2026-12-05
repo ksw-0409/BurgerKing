@@ -51,8 +51,9 @@ namespace BurgerCoop.Tests
         private static PattyGrillLogic NewPattyLogic(int rounds, int seed) =>
             new PattyGrillLogic(rounds, PattySpeed, PattyMultiplier, 22f, 7f, 100f, 10f, seed);
 
-        private static VerifyContext Context(double elapsed, int stars, int value = 0) =>
-            new VerifyContext { Elapsed = elapsed, ClaimedStars = stars, ClaimedValue = value, Amount = 1 };
+        // amount: 손질은 다질 인분 수, 설거지는 호스트가 손에서 가져간 접시 수
+        private static VerifyContext Context(double elapsed, int stars, int value = 0, int amount = 1) =>
+            new VerifyContext { Elapsed = elapsed, ClaimedStars = stars, ClaimedValue = value, Amount = amount };
 
         // --- 번 ---
 
@@ -146,7 +147,7 @@ namespace BurgerCoop.Tests
             Assert.AreEqual(VerifyFault.BrokenLog, set.Verify(MiniGameType.Bun, HonestLogs.Prep(8, 0.1f), Context(3.0, 3)).Fault);
             var broken = HonestLogs.Dish(2, (25, 2600f));
             broken.Distances.Add(1f);   // 프레임 수와 거리 수가 어긋남
-            Assert.AreEqual(VerifyFault.BrokenLog, set.Verify(MiniGameType.Dish, broken, Context(2.0, 0, 2)).Fault);
+            Assert.AreEqual(VerifyFault.BrokenLog, set.Verify(MiniGameType.Dish, broken, Context(2.0, 0, 2, amount: 2)).Fault);
             // 불가능한 값, 부풀린 주장
             Assert.AreEqual(VerifyFault.Tampered, set.Verify(MiniGameType.Bun, HonestLogs.Bun(-0.5f), Context(3.0, 3)).Fault);
             Assert.AreEqual(VerifyFault.Tampered,
@@ -275,7 +276,7 @@ namespace BurgerCoop.Tests
         public void DishHonestScrubIsAccepted()
         {
             var log = HonestLogs.DishFull(2, WorkPerPlate, MaxStep);
-            var result = NewSet().Verify(MiniGameType.Dish, log, Context(log.PlaySeconds + 2.0, 0, 2));
+            var result = NewSet().Verify(MiniGameType.Dish, log, Context(log.PlaySeconds + 2.0, 0, 2, amount: 2));
             Assert.AreEqual(VerifyVerdict.Accepted, result.Verdict, result.Reason);
             Assert.AreEqual(2, result.Value);
         }
@@ -284,7 +285,7 @@ namespace BurgerCoop.Tests
         public void DishClaimingMorePlatesIsCorrected()
         {
             var log = HonestLogs.Dish(2, (25, 2600f));   // 접시 1장 몫(2550)만 닦음
-            var result = NewSet().Verify(MiniGameType.Dish, log, Context(2.0, 0, 2));
+            var result = NewSet().Verify(MiniGameType.Dish, log, Context(2.0, 0, 2, amount: 2));
             Assert.AreEqual(VerifyVerdict.Corrected, result.Verdict);
             Assert.AreEqual(1, result.Value);
         }
@@ -294,9 +295,9 @@ namespace BurgerCoop.Tests
         {
             var set = NewSet();
             var tooFast = HonestLogs.Dish(2, (5, 5100f));      // 5프레임 x 120 = 600까지만 가능
-            Assert.AreEqual(VerifyVerdict.Rejected, set.Verify(MiniGameType.Dish, tooFast, Context(2.0, 0, 2)).Verdict);
+            Assert.AreEqual(VerifyVerdict.Rejected, set.Verify(MiniGameType.Dish, tooFast, Context(2.0, 0, 2, amount: 2)).Verdict);
             var tooManyFrames = HonestLogs.Dish(2, (100, 5100f));   // 0.1초에 100프레임 = 1000 FPS
-            Assert.AreEqual(VerifyVerdict.Rejected, set.Verify(MiniGameType.Dish, tooManyFrames, Context(2.0, 0, 2)).Verdict);
+            Assert.AreEqual(VerifyVerdict.Rejected, set.Verify(MiniGameType.Dish, tooManyFrames, Context(2.0, 0, 2, amount: 2)).Verdict);
         }
 
         // --- 손질 ---
@@ -326,6 +327,13 @@ namespace BurgerCoop.Tests
             public double Now;
         }
 
+        // 손의 물건은 호스트 상태가 원본이다. 장소에 필요한 물건을 쥐여 주고 상호작용한다.
+        private static InteractOutcome Open(KitchenRules rules, KitchenState state, int player, StationId station, CarryItem item, int count = 1)
+        {
+            state.SetHeld(player, new ItemStack(item, count), null);
+            return rules.Interact(player, station);
+        }
+
         private static KitchenRules NewRules(KitchenState state, FakeClock clock)
         {
             var rules = new KitchenRules(state);
@@ -341,7 +349,7 @@ namespace BurgerCoop.Tests
             var clock = new FakeClock();
             var rules = NewRules(state, clock);
 
-            var bun = rules.Interact(Client, StationId.Bun);
+            var bun = Open(rules, state, Client, StationId.Bun, CarryItem.Bun);
             clock.Now = 2.0;
             var report = rules.CompleteVerified(Client, bun.SessionId, 3, 0, HonestLogs.Bun(0.35f / BunSpeed));
 
@@ -359,7 +367,7 @@ namespace BurgerCoop.Tests
             var clock = new FakeClock();
             var rules = NewRules(state, clock);
 
-            var bun = rules.Interact(Client, StationId.Bun);
+            var bun = Open(rules, state, Client, StationId.Bun, CarryItem.Bun);
             clock.Now = 1.0;
             var report = rules.CompleteVerified(Client, bun.SessionId, 3, 0, HonestLogs.Bun(5f));   // 1초 만에 5초 플레이
 
@@ -367,7 +375,7 @@ namespace BurgerCoop.Tests
             StringAssert.StartsWith("RESULT REJECTED", report.Text);
             Assert.AreEqual(AlertKind.MiniGameError, report.Alert, "시간이 맞지 않는 거부는 미니게임 오류로 알린다");
             Assert.IsFalse(order.IsDone(OrderStep.Bun));
-            Assert.IsTrue(rules.Interact(Host, StationId.Bun).Accepted, "거부되면 선점이 풀려 다른 사람이 할 수 있어야 한다");
+            Assert.IsTrue(Open(rules, state, Host, StationId.Bun, CarryItem.Bun).Accepted, "거부되면 선점이 풀려 다른 사람이 할 수 있어야 한다");
         }
 
         [Test]
@@ -378,7 +386,7 @@ namespace BurgerCoop.Tests
             var clock = new FakeClock();
             var rules = NewRules(state, clock);
 
-            var bun = rules.Interact(Client, StationId.Bun);
+            var bun = Open(rules, state, Client, StationId.Bun, CarryItem.Bun);
             clock.Now = 2.0;
             var log = HonestLogs.Bun(HonestLogs.BunCenterTime(BunSpeed));
             Assert.IsNull(rules.CompleteVerified(Host, bun.SessionId, 3, 0, log).Text, "세션 주인이 아니면 무시한다");
@@ -398,7 +406,7 @@ namespace BurgerCoop.Tests
             var clock = new FakeClock();
             var rules = NewRules(state, clock);
 
-            var patty = rules.Interact(Client, StationId.Patty);
+            var patty = Open(rules, state, Client, StationId.Patty, CarryItem.Meat);
             Assert.AreNotEqual(0, patty.Seed, "패티 세션은 호스트가 시드를 정해 보낸다");
             var log = HonestLogs.PattyCenters(NewPattyLogic(3, patty.Seed), out int stars);
             clock.Now = 10.0;
@@ -415,12 +423,55 @@ namespace BurgerCoop.Tests
             var clock = new FakeClock();
             var rules = NewRules(state, clock);
 
-            var dish = rules.Interact(Client, StationId.Dish);
+            var dish = Open(rules, state, Client, StationId.Dish, CarryItem.DirtyPlate, 3);
             clock.Now = 2.0;
             var report = rules.LeaveVerified(Client, dish.SessionId, 3, HonestLogs.Dish(3, (25, 2600f)));
 
             Assert.AreEqual(VerifyVerdict.Corrected, report.Check.Verdict, report.Detail);
             Assert.AreEqual(1, state.OutputStack(StationId.Dish).Count);
+        }
+
+        // 손에서 가져간 접시 수와 다른 기록은 접시를 만들어 내려는 것이다.
+        [Test]
+        public void DishLogWithOtherPlateCountIsRejected()
+        {
+            var log = HonestLogs.DishFull(3, WorkPerPlate, MaxStep);
+            var result = NewSet().Verify(MiniGameType.Dish, log, Context(log.PlaySeconds + 2.0, 0, 3, amount: 2));
+            Assert.AreEqual(VerifyVerdict.Rejected, result.Verdict);
+        }
+
+        // 설거지 결과가 거부되어도 닦지 못한 접시는 손에 돌아온다. 접시 수는 호스트가 정했으므로 새로 생기지 않는다.
+        [Test]
+        public void RejectedDishReturnsPlates()
+        {
+            var state = new KitchenState(4, PricingRules.Default);
+            var clock = new FakeClock();
+            var rules = NewRules(state, clock);
+
+            var dish = Open(rules, state, Client, StationId.Dish, CarryItem.DirtyPlate, 3);
+            clock.Now = 2.0;
+            var report = rules.CompleteVerified(Client, dish.SessionId, 3, 3, HonestLogs.Dish(3, (5, 5100f)));
+
+            Assert.AreEqual(VerifyVerdict.Rejected, report.Check.Verdict, report.Detail);
+            Assert.AreEqual(CarryItem.None, state.OutputOf(StationId.Dish));
+            Assert.AreEqual(new ItemStack(CarryItem.DirtyPlate, 3), state.HeldOf(Client));
+        }
+
+        // 번, 패티, 손질의 결과가 거부되면 재료는 돌려주지 않는다 (지금과 같다).
+        [Test]
+        public void RejectedBunKeepsHandEmpty()
+        {
+            var state = new KitchenState(4, PricingRules.Default);
+            state.TryAddOrder(Recipe(), out _);
+            var clock = new FakeClock();
+            var rules = NewRules(state, clock);
+
+            var bun = Open(rules, state, Client, StationId.Bun, CarryItem.Bun);
+            clock.Now = 1.0;
+            var report = rules.CompleteVerified(Client, bun.SessionId, 3, 0, HonestLogs.Bun(5f));
+
+            Assert.AreEqual(VerifyVerdict.Rejected, report.Check.Verdict);
+            Assert.IsTrue(state.HeldOf(Client).IsEmpty);
         }
 
         [Test]
@@ -430,7 +481,7 @@ namespace BurgerCoop.Tests
             state.TryAddOrder(Recipe(), out Order order);
             var rules = new KitchenRules(state);
 
-            var bun = rules.Interact(Client, StationId.Bun);
+            var bun = Open(rules, state, Client, StationId.Bun, CarryItem.Bun);
             var report = rules.CompleteVerified(Client, bun.SessionId, 3, 0, null);
             Assert.IsFalse(report.Verified);
             Assert.AreEqual(3, order.StarsOf(OrderStep.Bun));

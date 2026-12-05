@@ -1379,3 +1379,32 @@
 - 규칙이 상태를 일부 바꾼 뒤 예외가 나면 그 변경은 되돌리지 않는다. 바뀐 주방 상태는 스냅샷으로 클라이언트에 전해지지만, 예를 들어 전달대에서 꺼낸 직후 예외가 나면 그 물건은 사라진다.
 - 제한 시간이 지난 뒤 늦게 수락된 물건 요청(놓기, 집기, 되돌리기)은 되돌리지 않는다. 호스트는 옮겼는데 클라이언트 손은 그대로라 물건이 사라지거나 겹칠 수 있다. 호스트가 이제 예외에도 응답하므로 5초 넘게 응답이 늦는 경우(연결이 거의 끊긴 상태)에만 생긴다.
 - 형식이 깨진 요청 패킷(requestId를 읽기 전후의 `EndOfStreamException`)은 여전히 응답 없이 버리며, 이 경우는 클라이언트 시간 제한으로 풀린다.
+
+## 2026-12-05 손에 든 물건 호스트 권한 (사용자 요청)
+
+손에 든 물건의 원본을 각 클라이언트에서 호스트의 주방 상태로 옮겨, 서버와 클라이언트의 손이 스냅샷마다 같아지게 했다. 설계는 `Docs/superpowers/specs/2026-12-05-held-item-authority-design.md`, 구현 계획은 `Docs/superpowers/plans/2026-12-05-held-item-authority-plan.md`.
+
+### 구현
+- `KitchenState`: 플레이어별 손(`ItemStack`)과 자취(`ItemSpot[]`). `HeldOf`, `TrailOf`, `SetHeld`(빈손이면 자취도 비움, 바뀔 때만 `Changed`). 스냅샷에 `Hands`를 넣고, 없는 손은 빈손으로 복원한다.
+- `KitchenRules`: 손을 바꾸는 공개 API는 `UseSpot(playerId, spot)`, `UseStorage(playerId, item)`, `ReturnItem(playerId)`뿐이다. 손의 물건과 자취는 요청이 아니라 상태에서 읽는다.
+  - 장소 상호작용은 손의 물건을 확인한다(`HandReason`, 문구는 기존 클라이언트 프롬프트와 같음). 미니게임을 열 때 손에서 재료를 가져가고, 나가기, 시작 실패, 연결 끊김이면 돌려주며, 완료되면 소모한다. 결과가 거부되면 번, 고기, 야채는 돌려주지 않는다.
+  - 설거지는 손의 더러운 접시 수(최대 `MaxPlatesPerWash`)를 가져가고, 닦지 못한 접시는 손에 돌려준다(결과가 거부되어도 돌려준다). `DishVerifier`는 기록의 접시 수가 들고 온 수와 다르면 거부한다.
+  - 미니게임 세션 중에는 손 변경과 다른 상호작용을 막는다(`FINISH THE MINI-GAME FIRST`).
+  - 창고는 씬의 창고 칸 목록(`SetStorageItems`, `GameManager.StartMatch`에서 채움)에 있는 물건만 꺼낼 수 있다.
+- 클라이언트 쪽(`ItemStorage`, `IItemSpot`, `MiniGameStation`, `ServeStation`): `player.SetHeld`를 모두 지우고 요청만 보낸다. 거절일 때만 알림을 띄운다. 캐릭터의 손은 `NetworkGame.ApplyHands`가 `State.Changed`마다 상태에서 맞추는 표시용 사본이다(혼자 하기, 호스트, 클라이언트 모두).
+- 네트워크: `ClientHeld` 메시지(12, 재사용하지 않음)와 `PlayerState`, `MatchStart`, `ItemResponse`의 손 필드를 지웠다. `ItemRequest`에 `Storage` 모드와 창고 물건을 넣었다. 스냅샷 끝에 손 개수와 손별 물건, 자취를 붙였다. `ProtocolVersion` 15 -> 16.
+- `PlayerSlotRecord`는 재접속 위치만 기억한다. 손은 주방 상태에 남아 재접속 때 스냅샷으로 돌아간다.
+- 테스트: `KitchenRulesTests`(손 스냅샷, 창고, 세션의 재료 소모와 반환, 설거지 접시 수, 세션 중 잠금, 서빙, 자취 없는 내려놓기, 요청 왕복, 연결 끊김 반환 등), `MiniGameVerifierTests`(접시 수 불일치, 거부된 설거지와 번), `NetworkE2E`(요청 전에 호스트 상태에서 손을 채우도록 수정).
+- `MULTIPLAYER_PLAN.md`에 손 동기화 구조와 메시지 표 변경을 반영했다.
+
+### 확인
+- Unity csproj로 `dotnet build`: 게임과 에디터 어셈블리 오류 0개(경고 4개는 기존 `ItemIconSet`).
+- `KitchenRulesTests`, `MiniGameVerifierTests`를 Unity 밖에서 리플렉션으로 실행: 76개 통과, 1개 실패. 실패는 전부터 있던 `LastPlateGoesToFirstRequest` 문구 불일치다.
+- Unity 에디터 컴파일, 에디터 안 EditMode 테스트, `Tools/Network Test` E2E, 2인 플레이는 확인하지 않았다.
+
+### 알려진 한계
+- 보장 범위: 원본이 호스트 하나라, 클라이언트는 응답 직전에 오는 스냅샷을 받은 뒤 호스트와 같은 손을 가진다. 그 사이(왕복 지연 동안)는 이전 손이 보인다. 예측 표시는 하지 않는다.
+- 창고에서 꺼내기도 이제 호스트를 거치므로 클라이언트는 왕복 지연만큼 늦게 손에 들어온다.
+- 2026-12-04 기록의 "제한 시간 뒤 늦게 수락된 물건 요청으로 물건이 사라지거나 겹칠 수 있다" 문제는 손을 스냅샷에서 받으므로 해소되었다.
+- 한 번에 닦는 접시 상한(64)을 넘는 접시는 손에 남는다.
+- 이동 위치와 상호작용 거리는 여전히 검증하지 않는다.

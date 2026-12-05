@@ -49,6 +49,13 @@ namespace BurgerCoop.Core
         private readonly ItemStack[] outputs = new ItemStack[OutputSlotCount];
 
         private const int OutputSlotCount = (int)StationId.Serve + 1;
+
+        // 2인 협동. 플레이어 번호는 호스트(혼자 하기 포함) 0, 클라이언트 1이다.
+        public const int PlayerCount = 2;
+        // 플레이어 손의 물건과 그 물건이 거쳐 온 자리. 두 화면이 같은 손을 보도록 호스트가 원본을 갖고 스냅샷으로 보낸다.
+        private readonly ItemStack[] hands = new ItemStack[PlayerCount];
+        private readonly ItemSpot[][] trails = { ItemTrail.Empty, ItemTrail.Empty };
+
         private readonly int maxActiveOrders;
         private readonly PricingRules pricing;
         private int nextOrderId = 1;
@@ -342,6 +349,32 @@ namespace BurgerCoop.Core
             return true;
         }
 
+        private static bool IsPlayer(int playerId) => playerId >= 0 && playerId < PlayerCount;
+
+        // 그 플레이어 손의 물건. 없는 번호면 빈손
+        public ItemStack HeldOf(int playerId) => IsPlayer(playerId) ? hands[playerId] : ItemStack.Empty;
+        public ItemSpot[] TrailOf(int playerId) => IsPlayer(playerId) ? trails[playerId] : ItemTrail.Empty;
+
+        // 손의 물건을 바꾼다. 빈손이면 되돌릴 곳도 없으므로 자취를 비운다.
+        public void SetHeld(int playerId, ItemStack stack, ItemSpot[] trail)
+        {
+            if (!IsPlayer(playerId)) return;
+            ItemSpot[] next = stack.IsEmpty || trail == null ? ItemTrail.Empty : trail;
+            var current = hands[playerId];
+            if (current.Item == stack.Item && current.Count == stack.Count && SameTrail(trails[playerId], next)) return;
+
+            hands[playerId] = stack;
+            trails[playerId] = next;
+            Changed?.Invoke();
+        }
+
+        private static bool SameTrail(ItemSpot[] a, ItemSpot[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
         private bool IsPassSlot(int slot) => slot >= 0 && slot < passSlots.Length;
 
         private void SetTray(bool has)
@@ -384,7 +417,16 @@ namespace BurgerCoop.Core
                 Tray = (bool[])tray.Clone(),
                 Outputs = (ItemStack[])outputs.Clone(),
                 Orders = orderSnapshots,
+                Hands = CreateHandSnapshots(),
             };
+        }
+
+        private HandSnapshot[] CreateHandSnapshots()
+        {
+            var result = new HandSnapshot[PlayerCount];
+            for (int i = 0; i < PlayerCount; i++)
+                result[i] = new HandSnapshot { Held = hands[i], Trail = (ItemSpot[])trails[i].Clone() };
+            return result;
         }
 
         // 클라이언트의 복사본을 호스트 상태로 덮어쓴다. 열려 있는 화면이 쥐고 있을 수 있어 같은 주문은 객체를 유지한다.
@@ -413,6 +455,14 @@ namespace BurgerCoop.Core
             }
             orders.Clear();
             orders.AddRange(next);
+
+            // 손은 플레이어 수가 고정이다. 받지 못한 손은 빈손으로 둔다.
+            for (int i = 0; i < PlayerCount; i++)
+            {
+                HandSnapshot hand = snapshot.Hands != null && i < snapshot.Hands.Length ? snapshot.Hands[i] : null;
+                hands[i] = hand != null ? hand.Held : ItemStack.Empty;
+                trails[i] = hand?.Trail == null || hands[i].IsEmpty ? ItemTrail.Empty : hand.Trail;
+            }
 
             Changed?.Invoke();
         }
