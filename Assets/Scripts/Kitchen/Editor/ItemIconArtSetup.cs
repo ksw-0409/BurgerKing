@@ -9,18 +9,21 @@ namespace BurgerCoop.Kitchen.EditorTools
 {
     // 물건 그림 시트(Icon_HandlingFood2)를 32px 칸으로 잘라 이름을 붙이고, ItemIconSet에 연결한다.
     // 시트는 물건마다 위에서 본 그림(놓인 모습)과 옆에서 본 그림(들고 있는 모습)을 따로 그려 두었다.
+    // 야채는 따로 받은 한 칸짜리 그림(Icon_HandlingFood, Icon_HandlingFood_-_)을 쓴다.
     // 그림을 다시 받으면 이 메뉴를 다시 실행하면 된다.
     public static class ItemIconArtSetup
     {
         private const string SheetPath = "Assets/Art/Icons/Icon_HandlingFood2.png";
+        private const string VeggiePath = "Assets/Art/Icons/Icon_HandlingFood.png";
+        private const string ChoppedVeggiePath = "Assets/Art/Icons/Icon_HandlingFood_-_.png";
         private const string IconSetPath = "Assets/Data/Kitchen/ItemIconSet.asset";
 
         private const int CellSize = 32;
         private const int PixelsPerUnit = 32;   // 타일(32px = 1칸)과 도트 크기를 맞춘다
 
         // 시트의 칸 이름. 위에서부터 줄, 왼쪽부터 열 순서이고 null은 빈 칸이다.
-        // 야채와 도마, 쟁반 그림은 아직 쓰지 않지만 나중에 쓸 수 있게 같이 잘라 둔다.
-        private static readonly string[][] CellNames =
+        // 시트의 양상추, 토마토와 도마, 쟁반 그림은 아직 쓰지 않지만 나중에 쓸 수 있게 같이 잘라 둔다.
+        private static readonly string[][] SheetCells =
         {
             new[] { null, null, null, null, "bun_top", "meat_top" },
             new[] { "burger_top", "burger_side", "lettuce_side", "tomato_side", "bun_side", "meat_side" },
@@ -44,12 +47,18 @@ namespace BurgerCoop.Kitchen.EditorTools
             }
         }
 
-        // 야채(Veggie, ChoppedVeggie)는 아직 예전 그림을 쓴다. 여기에 없는 물건은 ItemIconSet에서 건드리지 않는다.
+        // 한 칸짜리 야채 그림. 시점이 하나뿐이라 놓인 모습과 들고 있는 모습에 같은 그림을 쓴다.
+        private static readonly string[][] VeggieCells = { new[] { "veggie" } };
+        private static readonly string[][] ChoppedVeggieCells = { new[] { "veggie_chopped" } };
+
+        // 여기에 없는 물건은 ItemIconSet에서 건드리지 않는다.
         // 버거는 쌓을 때 접시를 쓰므로 접시에 담긴 그림을 쓴다.
         private static readonly ItemArt[] Items =
         {
             new ItemArt(CarryItem.Bun, "bun_top", "bun_side"),
             new ItemArt(CarryItem.Meat, "meat_top", "meat_side"),
+            new ItemArt(CarryItem.Veggie, "veggie", "veggie"),
+            new ItemArt(CarryItem.ChoppedVeggie, "veggie_chopped", "veggie_chopped"),
             new ItemArt(CarryItem.CutBun, "bun_cut_top", "bun_cut_side"),
             new ItemArt(CarryItem.CookedPatty, "patty_top", "patty_side"),
             new ItemArt(CarryItem.Burger, "burger_plate_top", "burger_plate_side"),
@@ -60,20 +69,30 @@ namespace BurgerCoop.Kitchen.EditorTools
         [MenuItem("Tools/Kitchen/Setup Item Icons")]
         public static void Setup()
         {
-            SliceSheet();
-            var sprites = AssetDatabase.LoadAllAssetsAtPath(SheetPath).OfType<Sprite>().ToDictionary(s => s.name);
+            var sprites = new Dictionary<string, Sprite>();
+            SliceAndCollect(SheetPath, SheetCells, sprites);
+            SliceAndCollect(VeggiePath, VeggieCells, sprites);
+            SliceAndCollect(ChoppedVeggiePath, ChoppedVeggieCells, sprites);
             AssignIconSet(sprites);
             AssetDatabase.SaveAssets();
             Debug.Log("[ItemIconArtSetup] 물건 아이콘 연결 완료");
         }
 
-        private static void SliceSheet()
+        // 그림을 칸 이름대로 자르고, 잘린 스프라이트를 이름으로 모은다. 칸 이름은 모든 그림에서 겹치지 않아야 한다.
+        private static void SliceAndCollect(string path, string[][] cellNames, Dictionary<string, Sprite> sprites)
         {
-            var importer = AssetImporter.GetAtPath(SheetPath) as TextureImporter;
+            if (!SliceSheet(path, cellNames)) return;
+            foreach (var sprite in AssetDatabase.LoadAllAssetsAtPath(path).OfType<Sprite>())
+                sprites[sprite.name] = sprite;
+        }
+
+        private static bool SliceSheet(string path, string[][] cellNames)
+        {
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
             if (importer == null)
             {
-                Debug.LogError($"[ItemIconArtSetup] 그림을 찾지 못했습니다: {SheetPath}");
-                return;
+                Debug.LogError($"[ItemIconArtSetup] 그림을 찾지 못했습니다: {path}");
+                return false;
             }
 
             importer.textureType = TextureImporterType.Sprite;
@@ -84,7 +103,7 @@ namespace BurgerCoop.Kitchen.EditorTools
             importer.mipmapEnabled = false;
             importer.alphaIsTransparency = true;
 
-            var pixels = LoadPixels(SheetPath);
+            var pixels = LoadPixels(path);
 
             var factory = new SpriteDataProviderFactories();
             factory.Init();
@@ -94,12 +113,12 @@ namespace BurgerCoop.Kitchen.EditorTools
             // 이미 있는 칸은 spriteID를 유지해 다른 곳의 참조가 끊기지 않게 한다.
             var existing = provider.GetSpriteRects().ToDictionary(r => r.name);
             var rects = new List<SpriteRect>();
-            int rows = CellNames.Length;
+            int rows = cellNames.Length;
             for (int row = 0; row < rows; row++)
             {
-                for (int col = 0; col < CellNames[row].Length; col++)
+                for (int col = 0; col < cellNames[row].Length; col++)
                 {
-                    string name = CellNames[row][col];
+                    string name = cellNames[row][col];
                     if (name == null) continue;
 
                     // 텍스처 좌표는 아래에서 위로 증가하므로 위에서 센 줄 번호를 뒤집는다.
@@ -120,6 +139,7 @@ namespace BurgerCoop.Kitchen.EditorTools
 
             provider.Apply();
             importer.SaveAndReimport();
+            return true;
         }
 
         // 가져오기 설정과 상관없이 픽셀을 읽으려고 파일을 직접 연다.

@@ -22,16 +22,16 @@ MonoBehaviour:
     heldSprite: {fileID: -109772893, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
     scale: 1
   - item: 3
-    sprite: {fileID: 21300000, guid: 7e2a9f59ff6b4cf4ea387a221dab0756, type: 3}
-    heldSprite: {fileID: 0}
+    sprite: {fileID: -907854369, guid: 8eb2662b079b88b40a2e677751f2cd60, type: 3}
+    heldSprite: {fileID: -907854369, guid: 8eb2662b079b88b40a2e677751f2cd60, type: 3}
     scale: 1
   - item: 4
     sprite: {fileID: 55380032, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
     heldSprite: {fileID: 1891326995, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}
     scale: 1
   - item: 5
-    sprite: {fileID: 21300000, guid: b58e1da8f4515084f8d501c81809e4ec, type: 3}
-    heldSprite: {fileID: 0}
+    sprite: {fileID: -1140478614, guid: d56a08d80c6f7914f9e597803e67ab3e, type: 3}
+    heldSprite: {fileID: -1140478614, guid: d56a08d80c6f7914f9e597803e67ab3e, type: 3}
     scale: 1
   - item: 6
     sprite: {fileID: -425041853, guid: 3e14e745dd9249e4584ba3bad0cfc414, type: 3}

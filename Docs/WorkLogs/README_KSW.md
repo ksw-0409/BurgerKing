@@ -1333,6 +1333,78 @@
 - 손질에서 한 프레임에 칼질이 두 번 들어오면(아주 낮은 FPS) 간격 0으로 거부된다.
 - 설거지 결과가 거부되면 넣은 더러운 접시는 돌아오지 않는다. 쌓기 슬롯 사용 제한은 접속 해시에 없다. 봇처럼 실시간으로 기록을 만드는 공격, 들고 온 접시 수, 손 물건, 이동은 검증하지 않는다.
 
+## 2026-12-03 야채 아이콘을 새 도트로 (사용자 요청)
+
+### 구현
+- 새로 들어온 한 칸짜리 그림 2장을 야채 아이콘으로 쓴다. `Icon_HandlingFood.png`(양상추와 토마토)는 `Veggie`, `Icon_HandlingFood_-_.png`(도마 위 다진 채소)는 `ChoppedVeggie`.
+- `ItemIconArtSetup`: 시트 하나만 자르던 `SliceSheet`가 경로와 칸 이름을 인자로 받게 해, 같은 방식(32 PPU, Point, 그림 부분만 감싸게 자르기)으로 새 그림 2장도 자른다. 스프라이트 이름은 `veggie`, `veggie_chopped`.
+- 새 그림은 시점이 하나뿐이라 놓인 모습과 들고 있는 모습에 같은 그림을 연결한다.
+- 메인 화면(`MainMenu.unity`) 장식 아이콘은 다른 물건도 예전 그림을 쓰고 있어 그대로 두었다.
+
+### 확인
+- Unity 연결 도구(unity-mcp, Pipeline 패키지)를 쓸 수 없어 `Tools/Kitchen/Setup Item Icons` 메뉴를 실행하지 못했다. 에디터에서 메뉴를 한 번 실행해야 `ItemIconSet.asset`에 반영된다. 컴파일 확인과 플레이 확인은 하지 않았다.
+
+## 2026-12-03 야채 새 아이콘 실제 적용 (사용자 요청)
+
+### 구현
+- unity-mcp로 `Tools/Kitchen/Setup Item Icons` 메뉴를 실행했다. `Icon_HandlingFood.png`, `Icon_HandlingFood_-_.png`가 32 PPU, Point로 잘려 `veggie`, `veggie_chopped` 스프라이트가 생겼다.
+- `ItemIconSet.asset`의 `Veggie`는 `veggie`, `ChoppedVeggie`는 `veggie_chopped`로 놓인 모습과 들고 있는 모습 둘 다 연결된 것을 확인했다. 다른 물건 연결은 그대로다.
+
+### 확인
+- 콘솔 오류 없음. 플레이 화면 확인은 하지 않았다.
+
+## 2026-12-03 16:9 레터박스 (사용자 요청)
+
+### 구현
+- 문제: 16:9가 아닌 모니터에서 화면이 잘렸다. 전체 화면 모드가 FullScreenWindow라 모니터 해상도를 그대로 쓰고, 카메라는 높이 기준이라 16:10, 4:3에서 좌우가 잘렸다.
+- `LetterboxCamera`(카메라에 붙임): 기준 해상도(1920x1080) 비율로 `camera.rect`를 가운데에 맞춘다. 남는 곳은 런타임에 만든 Overlay 캔버스(sortingOrder 32767)의 검은 Image 2장이 덮는다. 해상도가 바뀌면 다시 계산한다.
+- `LetterboxCanvas`(씬 캔버스에 붙임): `CanvasScaler`를 Expand로 바꾸고, 기준 해상도 크기의 `Letterbox` 컨테이너를 가운데 만들어 기존 자식을 그 아래로 옮긴다. HUD가 띠 위가 아니라 16:9 영역 가장자리에 붙는다. `DefaultExecutionOrder(-1000)`로 다른 UI보다 먼저 실행한다.
+- `MainMenu.unity`, `Main.unity`의 Main Camera와 Canvas에 붙여 저장했다. 미니게임 단독 테스트 씬은 건드리지 않았다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 두 씬에 컴포넌트가 붙은 것을 확인했다. 다른 해상도(16:10, 4:3, 21:9)에서의 플레이 확인은 하지 않았다.
+
+## 2026-12-03 창 모드 크기 조절 (사용자 요청)
+
+### 구현
+- `PlayerSettings.resizableWindow`를 켰다(`ProjectSettings.asset` `resizableWindow: 1`). 창 모드에서 테두리를 드래그해 크기를 바꿀 수 있다. 비율이 달라져도 앞 작업의 레터박스가 16:9 영역을 유지한다.
+- `SettingsPanel`: 전체 화면 토글을 `ApplyFullscreen`으로 분리했다. 창 모드로 바꾸면 모니터 높이의 `windowedScreenFraction`(기본 0.75) 크기 16:9 창으로 연다. 예전에는 모니터 크기 그대로 열려 테두리를 잡을 수 없었다. 전체 화면으로 바꾸면 모니터 해상도의 FullScreenWindow로 돌아간다.
+- 최소 창 크기 제한과 창 비율 고정은 Unity API가 없어 하지 않았다.
+
+### 확인
+- 컴파일 오류와 경고 없음. 에디터에서는 창 크기 조절을 확인할 수 없어 빌드 실행 확인은 하지 않았다.
+
+
+## 2026-12-03 주방 맵 한 줄 내리기 (사용자 요청)
+
+### 구현
+- 맨 윗줄 조리대가 화면 위 끝에 붙어 그 위의 아이콘이 잘려서, `KitchenTilemapBuilder.Layout` 맨 위에 흰 벽(`W`) 한 줄을 넣고 맵 전체를 한 줄 내렸다.
+- 화면 높이(11.25칸)에 맞춰 11줄을 유지하려고, 16:9를 채우려 추가했던 바닥 줄 하나(`W........W........W`)를 뺐다. 맨 아랫벽 줄과 쓰레기통 줄은 그대로다.
+- 옮겨진 줄의 `StationPositions` y를 모두 1씩 내렸다. `PlayerStart`, `GridOrigin`, `CameraSize`는 그대로다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`에 반영했다.
+
+### 확인
+- 컴파일 오류 없음, 빌더 실행 후 `Station_Prep` y가 3.875이고 줄별 Tilemap 11개가 생성된 것을 확인했다. 플레이 확인은 하지 않았다.
+
+## 2026-12-03 고기 창고 타일 변경 (사용자 요청)
+
+### 구현
+- 고기 창고 칸(`Storage_Meat`, 왼쪽 벽 위에서 5번째 줄)이 `t`(`tile_tomato 1`)로 배치되어 토마토 그림이 나왔다. `KitchenTilemapBuilder.Layout`의 해당 칸을 `b`(`tile_beef 1`)로 바꿨다.
+- `Tools/Kitchen/Build Tilemap`을 다시 실행해 `Main.unity`에 반영했다.
+
+### 확인
+- 컴파일 오류 없음, 해당 칸 Tilemap 타일이 `tile_beef 1`인 것을 확인했다. 플레이 확인은 하지 않았다.
+
+## 2026-12-03 주방 배경 음악 (사용자 요청)
+
+### 구현
+- `Main.unity` 루트에 `BGM` 오브젝트를 추가했다. AudioSource에 `Assets/Art/Kitchen Time Attack.mp3`를 넣고 loop, playOnAwake, 2D(spatialBlend 0)로 설정했다. 타일맵 빌더가 World 자식을 다시 만들기 때문에 World 밖 루트에 두었다.
+- 음량은 기존 `UserSettings.Volume`이 `AudioListener.volume`으로 전역 적용하므로 환경설정 슬라이더가 BGM에도 그대로 적용된다. 새 스크립트는 없다.
+- 긴 음악이라 mp3 임포트 Load Type을 Streaming으로 바꿨다.
+
+### 확인
+- 컴파일 오류 없음, 씬 저장과 AudioListener 1개를 확인했다. 실제 재생은 확인하지 않았다.
+
 ## 2026-12-04 인게임 메시지 HUD (사용자 요청)
 
 계획: `Docs/superpowers/plans/2026-12-04-message-hud-plan.md`. 결정: 비정상 접근은 양쪽에 띄움, 결과창 위에도 띄움, 미니게임 오류 시연용 변조 모드는 추가하지 않음.
@@ -1434,3 +1506,12 @@
 - 1.1배보다 느린 시계 가속은 잡지 못한다(속도 여유 안).
 - 영역 기본값은 카메라 화면(가로 20, 세로 11.25)이다. 주방 맵이 화면보다 커지면 `moveAreaMin/Max`를 맞춰야 한다.
 - 호스트 자신의 위치는 검증하지 않는다(호스트가 신뢰 기준).
+
+## 2026-12-05 development에 main 머지, 씬 충돌 해결 (사용자 요청)
+
+### 구현
+- `MainMenu.unity`: main 버전을 그대로 썼다. development 쪽 변경은 Unity가 자동으로 붙인 `UniversalAdditionalCameraData`뿐이었고, main의 `LetterboxCamera`와 fileID(699295551)가 같아 둘을 합치면 씬이 깨진다. URP 카메라 데이터는 Unity가 다시 붙인다.
+- `Main.unity`: main 버전(타일맵 재배치, Letterbox, BGM)을 받고 development의 `MessageHud` 오브젝트(fileID 1712340001~3)를 다시 넣었다. Canvas(713678305) 자식 목록 끝에 연결했다.
+- 이 작업 로그는 양쪽 기록을 날짜순으로 합쳤다.
+### 확인
+- 충돌 표시 없음, 두 씬 모두 fileID 중복 없음. Unity 컴파일과 플레이 확인은 하지 않았다.
