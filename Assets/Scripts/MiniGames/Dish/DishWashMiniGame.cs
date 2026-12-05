@@ -16,6 +16,8 @@ namespace BurgerCoop.MiniGames
         [SerializeField, Min(1f)] private float distancePerBubble = 45f;
 
         private DishWashLogic logic;
+        private DishLog log;
+        private float elapsed;   // 미니게임이 돈 시간 (Time.deltaTime 합)
         private int injectedPlates;
         private float initialProgress;
         private bool hasInitialProgress;
@@ -31,6 +33,8 @@ namespace BurgerCoop.MiniGames
 
         public MiniGameType Type => MiniGameType.Dish;
         public event Action<MiniGameResult> Completed;
+        public MiniGameLog Log => log;
+        public DishWashSettings Settings => settings;   // 호스트가 재현 검증기를 만들 때 읽는다
 
         // 진행도가 바뀔 때마다 (진행도 0~1, 닦은 접시 수). 메인씬/서버가 싱크대 게이지를 동기화할 때 구독한다.
         public event Action<float, int> ProgressChanged;
@@ -55,6 +59,8 @@ namespace BurgerCoop.MiniGames
             int slots = Mathf.Min(total, Mathf.Min(settings.maxVisiblePlates, view.Capacity));
             logic = new DishWashLogic(total, slots, settings.WorkPerPlate, settings.maxStepPerFrame);
             if (hasInitialProgress) logic.SetProgress(initialProgress);
+            log = new DishLog { Plates = total };
+            elapsed = 0f;
 
             var canvas = view.GetComponentInParent<Canvas>();
             uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
@@ -101,6 +107,9 @@ namespace BurgerCoop.MiniGames
         {
             if (!running || finishing) return;
 
+            elapsed += Time.deltaTime;
+            log.PlaySeconds = elapsed;
+
             if (!input.TryGetPointer(out Vector2 screenPos, out bool held))
             {
                 view.UpdateSponge(default, false, false);
@@ -122,6 +131,7 @@ namespace BurgerCoop.MiniGames
                 float counted = logic.AddScrub(slot, Vector2.Distance(local, prevLocal));
                 if (counted > 0f)
                 {
+                    log.AddFrame(elapsed, counted);
                     bubbleBudget += counted / distancePerBubble;
                     int bubbles = Mathf.FloorToInt(bubbleBudget);
                     if (bubbles > 0)
@@ -182,7 +192,7 @@ namespace BurgerCoop.MiniGames
 
             yield return view.PlayFinish();
             yield return new WaitForSeconds(settings.finishHold);
-            Completed?.Invoke(new MiniGameResult(MiniGameType.Dish, 0, 1f, logic.TotalPlates));
+            Completed?.Invoke(new MiniGameResult(MiniGameType.Dish, 0, 1f, logic.TotalPlates, log));
         }
 
         private void OnDestroy() => running = false;

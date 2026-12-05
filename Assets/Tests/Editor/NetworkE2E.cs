@@ -27,14 +27,90 @@ namespace BurgerCoop.Tests
             foreach (var item in KitchenState.TrayItems) state.TryPlaceOnTray(item);
         }
 
-        // 가짜 호스트의 시작 상태: 처음부터, 기본 시작 자리, 빈손
+        // 가짜 호스트의 시작 상태: 처음부터, 기본 시작 자리. 손의 물건은 스냅샷으로 간다
         private static readonly MatchStartMessage FakeStart = new MatchStartMessage
         {
-            TimeLeft = -1f, X = 4f, Y = 0f, HostX = -4f, HostY = 0f, Held = ItemStack.Empty, Trail = ItemTrail.Empty,
+            TimeLeft = -1f, X = 4f, Y = 0f, HostX = -4f, HostY = 0f,
         };
+
+        private const int ClientPlayer = 1;
+
+        // 손의 물건은 호스트 상태가 원본이다. 가짜 상대가 장소를 쓰기 전에 필요한 물건을 상태에 바로 쥐여 준다
+        // (창고와 전달대를 거치는 과정은 KitchenRulesTests가 확인한다). 설거지는 접시 1장이다.
+        private static void GiveClientItemFor(KitchenState state, StationId station)
+        {
+            CarryItem item = NeededItem(station);
+            if (item != CarryItem.None) state.SetHeld(ClientPlayer, new ItemStack(item, 1), null);
+        }
+
+        private static CarryItem NeededItem(StationId station)
+        {
+            switch (station)
+            {
+                case StationId.Bun: return CarryItem.Bun;
+                case StationId.Patty: return CarryItem.Meat;
+                case StationId.Prep: return CarryItem.Veggie;
+                case StationId.Dish: return CarryItem.DirtyPlate;
+                case StationId.Serve: return CarryItem.Burger;
+                default: return CarryItem.None;
+            }
+        }
 
         private static GameManager Game => GameManager.Instance;
         private static double Now => EditorApplication.timeSinceStartup;
+
+        // 호스트가 상대 위치의 이동 속도와 상호작용 거리를 검증하므로, 가짜 상대는 걷는 속도로 장소까지 가서 요청한다.
+        private static readonly Vector2 ClientStart = new Vector2(4f, 0f);
+
+        private static Vector2 StationPosition(StationId station) =>
+            Station.All.Find(each => each.Id == station).transform.position;
+
+        // 가짜 상대의 위치. 목표까지 걷는 속도로 옮기며 0.05초마다 위치를 보낸다(벽은 무시한다. 호스트는 벽을 보지 않는다).
+        private sealed class FakeWalker
+        {
+            private const float Speed = 5f;   // 실제 이동 속도(6.5)보다 느리게
+            private const double Interval = 0.05;
+
+            private double nextSend;
+            public Vector2 Position;
+            public Vector2 Goal;
+            public PlayerActivity Activity = PlayerActivity.Moving;
+
+            public FakeWalker(Vector2 start)
+            {
+                Position = start;
+                Goal = start;
+            }
+
+            public bool Arrived => Position == Goal;
+
+            // 프레임이 늦어도 한 번에 Interval만큼만 걸으므로 실제로는 Speed보다 느리게 간다.
+            public void Pump(NetPeer peer)
+            {
+                if (Now < nextSend) return;
+                nextSend = Now + Interval;
+                Vector2 before = Position;
+                Position = Vector2.MoveTowards(Position, Goal, Speed * (float)Interval);
+                Vector2 direction = Position - before;
+                peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage
+                {
+                    SentAt = (float)Now, X = Position.x, Y = Position.y, DirX = direction.x, DirY = direction.y, Activity = Activity,
+                }), Now);
+            }
+        }
+
+        // 장소까지 걸어간 뒤, 마지막 위치가 호스트에 닿을 때까지 조금 더 기다린다.
+        private static IEnumerator WalkTo(FakeWalker walker, StationId station, Action pump)
+        {
+            walker.Goal = StationPosition(station);
+            double until = Now + StepTimeout;
+            while (!walker.Arrived && Now < until)
+            {
+                pump();
+                yield return null;
+            }
+            yield return Wait(0.3, pump);
+        }
         private static bool MatchRunning => Game != null && Game.MatchRunning;
 
         private static uint ContentHash =>
@@ -179,17 +255,12 @@ namespace BurgerCoop.Tests
                 }
             };
 
-            var activity = PlayerActivity.Moving;
-            float x = 2f;
-            double nextState = 0;
+            var walker = new FakeWalker(ClientStart);
             double deadline = Now + StepTimeout;
             Action pump = () =>
             {
                 peer.Update(Now);
-                if (!started || Now < nextState) return;
-                nextState = Now + 0.05;
-                x += 0.01f;
-                peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = x, Y = 1f, DirX = 1f, Activity = activity }), Now);
+                if (started) walker.Pump(peer);
             };
 
             while (!started && Now < deadline)
@@ -215,8 +286,11 @@ namespace BurgerCoop.Tests
             int requestId = 0;
             foreach (var station in plan)
             {
-                activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Moving;
+                walker.Activity = PlayerActivity.Moving;
+                yield return WalkTo(walker, station, pump);
+                walker.Activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Idle;
                 if (station == StationId.Stack) FillTray(Game.State);   // 쌓기 전에 번, 야채, 패티를 쌓기대에 놓는다
+                GiveClientItemFor(Game.State, station);
                 hasResponse = false;
                 peer.SendReliable(NetMessages.InteractRequest(++requestId, station));
                 deadline = Now + StepTimeout;
@@ -239,18 +313,26 @@ namespace BurgerCoop.Tests
                 }
                 if (station == StationId.Dish)
                 {
-                    Game.Commands.Interact(StationId.Dish, o => Debug.Log(Tag + "host at busy sink: " + o.Reason));
+                    Game.State.SetHeld(HostCommands.HostPlayerId, new ItemStack(CarryItem.DirtyPlate, 1), null);
+                    Game.Commands.Interact(StationId.Dish, o => Debug.Log(Tag + "host at busy sink: " + o.Reason + " (expected SINK IN USE)"));
+                    Game.State.SetHeld(HostCommands.HostPlayerId, ItemStack.Empty, null);
                 }
 
                 // 설거지 결과 값은 닦은 접시 수다. 테스트에서는 1장을 닦았다고 보낸다.
                 int value = station == StationId.Dish ? 1 : response.Amount;
-                if (response.SessionId != 0) peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, value));
+                if (response.SessionId != 0)
+                {
+                    // 호스트가 다시 계산할 정상 기록을 함께 보낸다. 기록의 플레이 시간보다 먼저 보내면 거부된다.
+                    MiniGameLog log = HonestLog(station, response, out int stars, out float play);
+                    yield return Wait(play + 0.1, pump);
+                    peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, stars, value, log));
+                }
                 yield return Wait(0.8, pump);
             }
 
             yield return Wait(2.0, pump);
             Compare("host vs client replica", Game.State, replica);
-            Debug.Log($"{Tag}remote pos={net.Remote.transform.position:F2} sentX={x:F2} body={net.Remote.GetComponent<Rigidbody2D>().bodyType} collider={net.Remote.GetComponent<Collider2D>().enabled}");
+            Debug.Log($"{Tag}remote pos={net.Remote.transform.position:F2} sent={walker.Position:F2} body={net.Remote.GetComponent<Rigidbody2D>().bodyType} collider={net.Remote.GetComponent<Collider2D>().enabled}");
 
             peer.Dispose();
             Debug.Log(Tag + "client left (Bye)");
@@ -305,12 +387,17 @@ namespace BurgerCoop.Tests
                     sessionId = NetMessages.ReadInteractOutcome(r).SessionId;
                 }
             };
-            peer.SendReliable(NetMessages.ClientHeld(new ItemStack(CarryItem.Bun, 1), new[] { ItemSpot.Storage }));
+            var walker = new FakeWalker(ClientStart);
+            Action walk = () =>
+            {
+                peer.Update(Now);
+                walker.Pump(peer);
+            };
+            yield return WalkTo(walker, StationId.Bun, walk);
+            Game.State.SetHeld(ClientPlayer, new ItemStack(CarryItem.Bun, 1), new[] { ItemSpot.Storage });
             peer.SendReliable(NetMessages.InteractRequest(1, StationId.Bun));
-            yield return Wait(0.5, () => peer.Update(Now));
-            peer.SendReliable(NetMessages.ClientHeld(ItemStack.Empty, null));   // 미니게임이 열리며 번을 썼다
-            yield return Wait(0.5, () => peer.Update(Now));
-            Debug.Log($"{Tag}client bun session={sessionId} hostBunFree={KitchenRules.UnavailableReason(Game.State, StationId.Bun) == null}");
+            yield return Wait(1.0, walk);
+            Debug.Log($"{Tag}client bun session={sessionId} clientHand={Game.State.HeldOf(ClientPlayer).Item} (expected None: 미니게임이 열리며 번을 썼다)");
 
             // 말없이 사라짐: Bye 없이 UDP를 닫고 더 이상 갱신하지 않는다. TCP 하트비트가 끊겨 5초 뒤 끊김이 되어야 한다.
             // (TCP 소켓까지 닫으면 운영체제가 바로 알려 주므로 시간 초과 경로를 확인할 수 없다.)
@@ -326,6 +413,7 @@ namespace BurgerCoop.Tests
 
             // 호스트는 혼자서도 상호작용할 수 있고, 풀린 번 선점을 다시 잡을 수 있어야 한다.
             InteractOutcome hostBun = default;
+            Game.State.SetHeld(HostCommands.HostPlayerId, new ItemStack(CarryItem.Bun, 1), null);
             Game.Commands.Interact(StationId.Bun, o => hostBun = o);
             Debug.Log($"{Tag}host bun after client left: accepted={hostBun.Accepted} reason={hostBun.Reason}");
             if (hostBun.SessionId != 0) Game.Commands.SubmitLeave(hostBun.SessionId, 0);
@@ -336,13 +424,16 @@ namespace BurgerCoop.Tests
             Game.Message += watchRejoin;
             bool gotStart = false;
             MatchStartMessage start = default;
+            var rejoinReplica = new KitchenState(0, PricingRules.Default);
             var again = NetPeer.Client(new UdpTransport(0), ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
             again.Connected += () => again.SendReliable(NetMessages.ClientReady());
             again.ReliableReceived += payload =>
             {
                 using (var r = new BinaryReader(new MemoryStream(payload)))
                 {
-                    if ((NetMessageType)r.ReadByte() != NetMessageType.MatchStart) return;
+                    var type = (NetMessageType)r.ReadByte();
+                    if (type == NetMessageType.StateSnapshot) rejoinReplica.ApplySnapshot(NetMessages.ReadStateSnapshot(r), Game.ResolveRecipe);
+                    if (type != NetMessageType.MatchStart) return;
                     start = NetMessages.ReadMatchStart(r);
                     gotStart = true;
                 }
@@ -354,7 +445,7 @@ namespace BurgerCoop.Tests
                 yield return null;
             }
             yield return Wait(0.3, () => again.Update(Now));
-            Debug.Log($"{Tag}rejoin: got={gotStart} rejoin={start.Rejoin} held={start.Held.Item}x{start.Held.Count} pos=({start.X:F2},{start.Y:F2}) timeLeft={start.TimeLeft:F1} hostTime={Game.TimeLeft:F1} notify={rejoinedText} remoteShown={net.Remote.gameObject.activeSelf}");
+            Debug.Log($"{Tag}rejoin: got={gotStart} rejoin={start.Rejoin} held={rejoinReplica.HeldOf(ClientPlayer).Item}x{rejoinReplica.HeldOf(ClientPlayer).Count} (expected Bunx1) pos=({start.X:F2},{start.Y:F2}) timeLeft={start.TimeLeft:F1} hostTime={Game.TimeLeft:F1} notify={rejoinedText} remoteShown={net.Remote.gameObject.activeSelf}");
             Game.Message -= watch;
             Game.Message -= watchRejoin;
             again.Dispose();
@@ -407,7 +498,7 @@ namespace BurgerCoop.Tests
             peer.SendReliable(new[] { (byte)NetMessageType.InteractRequest, (byte)1 });
             peer.SendReliable(new byte[] { 200 });
             peer.SendReliable(new byte[0]);
-            peer.SendReliable(NetMessages.MiniGameDone(12345, 3, 3));
+            peer.SendReliable(NetMessages.MiniGameDone(12345, 3, 3, null));
             peer.SendReliable(NetMessages.InteractRequest(1, (StationId)250));
 
             // 상태를 바꾸는 메시지를 비신뢰성 채널로 보내면 무시해야 한다.
@@ -419,6 +510,16 @@ namespace BurgerCoop.Tests
 
             yield return Wait(1.0, pump);
             Debug.Log($"{Tag}remote pos after NaN={net.Remote.transform.position:F2} (expected 3.00, 1.00)");
+
+            // 순간이동한 위치와 주방 밖 위치는 버리고, 걸어서 갈 수 없는 곳의 장소 요청은 거리로 거절해야 한다.
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = -8f, Y = 1f }), Now);
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now + 0.05f, X = 3f, Y = 50f }), Now);
+            Vector2 serve = StationPosition(StationId.Serve);
+            bool serveFar = Vector2.Distance(serve, new Vector2(3f, 1f)) > Game.Settings.interactRange + Game.Settings.interactRangeTolerance;
+            peer.SendReliable(NetMessages.InteractRequest(4, StationId.Serve));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}remote pos after teleport={net.Remote.transform.position:F2} (expected 3.00, 1.00)");
+            Debug.Log($"{Tag}far request: {(responses.TryGetValue(4, out var far) ? far.Reason : "(no response)")} (expected TOO FAR AWAY when far={serveFar})");
             Debug.Log($"{Tag}unknown station: {(responses.TryGetValue(1, out var unknown) ? unknown.Reason : "(no response)")}");
             Debug.Log($"{Tag}unreliable request ignored: {!responses.ContainsKey(2) && Game.State.Orders.Count == ordersBefore}");
 
@@ -445,6 +546,166 @@ namespace BurgerCoop.Tests
             Debug.Log($"{Tag}canceled join: back in {Now - canceledAt:F2}s status={LobbyStatus()} match={MatchRunning}");
             Debug.Log(Tag + "BAD MESSAGE TEST DONE");
         }
+
+        // 가짜 클라이언트가 보낼 정상 입력 기록. 호스트 에디터에 있는 미니게임 프리팹 설정으로 만든다.
+        private static MiniGameLog HonestLog(StationId station, InteractOutcome response, out int stars, out float play)
+        {
+            const float pushInterval = 0.05f;
+            const float chopInterval = 0.05f;
+            stars = 3;
+            switch (station)
+            {
+                case StationId.Bun:
+                    play = HonestLogs.BunCenterTime(Game.BunPrefab.GetComponent<BunMiniGame>().Settings.markerSpeed);
+                    return HonestLogs.Bun(play);
+                case StationId.Patty:
+                    var p = Game.PattyPrefab.GetComponent<PattyMiniGame>().Settings;
+                    int rounds = PattyDonenessInfo.Rounds(Game.State.FindOrder(response.OrderId).Info.Doneness);
+                    var patty = HonestLogs.PattyCenters(new PattyGrillLogic(rounds, p.baseAngularSpeed, p.speedMultiplierPerRound,
+                        p.zoneHalfWidth, p.perfectHalfWidth, p.minZoneStartAngle, p.endMargin, response.Seed), out stars);
+                    play = 0f;
+                    foreach (float t in patty.PressTimes) play += t;
+                    return patty;
+                case StationId.Stack:
+                    var pushes = new List<IngredientType>(Game.State.FindOrder(response.OrderId).Recipe) { IngredientType.TopBun };
+                    play = pushes.Count * pushInterval;
+                    return HonestLogs.Stack(pushInterval, pushes.ToArray());
+                case StationId.Dish:
+                    var d = Game.DishPrefab.GetComponent<DishWashMiniGame>().Settings;
+                    stars = 0;
+                    var dish = HonestLogs.DishFull(1, d.WorkPerPlate, d.maxStepPerFrame);
+                    play = dish.PlaySeconds;
+                    return dish;
+                case StationId.Prep:
+                    int chops = Game.PrepPrefab.GetComponent<PrepChopMiniGame>().Settings.pressesPerServing;
+                    stars = 0;
+                    play = chops * chopInterval;
+                    return HonestLogs.Prep(chops, chopInterval);
+                default:
+                    play = 0f;
+                    return null;
+            }
+        }
+
+        // --- 변조한 결과를 보내는 클라이언트: 호스트가 교정하거나 거부해야 한다 ---
+
+        [MenuItem("Tools/Network Test/Host Catches Tampered Results")]
+        public static void TamperTest() => Run(TamperRoutine());
+
+        private static IEnumerator TamperRoutine()
+        {
+            yield return ToLobby();
+            Press("HostButton");
+
+            var peer = NetPeer.Client(new UdpTransport(0), ContentHash, new IPEndPoint(IPAddress.Loopback, NetPeer.DefaultPort));
+            var notices = new List<string>();
+            var clientAlerts = new List<AlertKind>();
+            InteractOutcome response = default;
+            bool hasResponse = false;
+            peer.ReliableReceived += payload =>
+            {
+                using (var r = new BinaryReader(new MemoryStream(payload)))
+                {
+                    switch ((NetMessageType)r.ReadByte())
+                    {
+                        case NetMessageType.InteractResponse:
+                            r.ReadInt32();
+                            response = NetMessages.ReadInteractOutcome(r);
+                            hasResponse = true;
+                            break;
+                        case NetMessageType.Notify:
+                            notices.Add(r.ReadString());
+                            break;
+                        case NetMessageType.Alert:
+                            if (NetMessages.TryReadAlert(r, out AlertKind alert)) clientAlerts.Add(alert);
+                            break;
+                    }
+                }
+            };
+            Action pump = () => peer.Update(Now);
+            peer.Connected += () => peer.SendReliable(NetMessages.ClientReady());
+            yield return WaitForMatch(pump);
+            yield return Wait(0.5, pump);
+
+            var hostAlerts = new List<AlertKind>();
+            Action<AlertKind> recordHostAlert = hostAlerts.Add;
+            Game.AlertRaised += recordHostAlert;
+            string Alerts() => $"host={Last(hostAlerts)} client={Last(clientAlerts)}";
+
+            int requestId = 0;
+            var walker = new FakeWalker(ClientStart);
+            Action walkAndPump = () =>
+            {
+                pump();
+                walker.Pump(peer);
+            };
+            IEnumerator Request(StationId station)
+            {
+                yield return WalkTo(walker, station, walkAndPump);
+                hasResponse = false;
+                GiveClientItemFor(Game.State, station);
+                peer.SendReliable(NetMessages.InteractRequest(++requestId, station));
+                double until = Now + StepTimeout;
+                while (!hasResponse && Now < until)
+                {
+                    pump();
+                    yield return null;
+                }
+            }
+
+            string LastNotice() => notices.Count > 0 ? notices[notices.Count - 1] : "(none)";
+            Order order = Game.State.Orders[0];
+            float bunSpeed = Game.BunPrefab.GetComponent<BunMiniGame>().Settings.markerSpeed;
+
+            // 1) 기록은 1별인데 3별이라고 주장 -> 교정
+            yield return Request(StationId.Bun);
+            float oneStar = 0.35f / bunSpeed;
+            yield return Wait(oneStar + 0.2, pump);
+            peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, 0, HonestLogs.Bun(oneStar)));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}inflated bun: notice='{LastNotice()}' hostBunStars={order.StarsOf(OrderStep.Bun)} (expected RESULT CORRECTED, 1)");
+            Debug.Log($"{Tag}inflated bun alerts: {Alerts()} (expected AbnormalAccess on both)");
+
+            // 2) 패티를 받자마자, 실제로 흐른 시간보다 긴 플레이 기록을 보냄 -> 거부, 선점 해제
+            yield return Request(StationId.Patty);
+            var slow = new PattyLog();
+            for (int i = 0; i < PattyDonenessInfo.Rounds(order.Info.Doneness); i++) slow.PressTimes.Add(0.7f);   // 라운드마다 바늘이 한 바퀴 돌기 전
+            peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 3, 0, slow));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}too fast patty: notice='{LastNotice()}' done={order.IsDone(OrderStep.Patty)} claimed={order.IsClaimed(OrderStep.Patty)} (expected RESULT REJECTED, False, False)");
+            Debug.Log($"{Tag}too fast patty alerts: {Alerts()} (expected MiniGameError on both)");
+
+            // 3) 기록 없이 손질 결과만 보냄 -> 거부, 도마가 풀려 다시 쓸 수 있음
+            yield return Request(StationId.Prep);
+            yield return Wait(0.5, pump);
+            peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 0, 1, null));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}prep without log: notice='{LastNotice()}' veggies={Game.State.OutputOf(StationId.Prep)} (expected RESULT REJECTED, None)");
+            Debug.Log($"{Tag}prep without log alerts: {Alerts()} (expected MiniGameError on both)");
+
+            // 4) 정상 기록은 그대로 적용
+            yield return Request(StationId.Prep);
+            MiniGameLog prep = HonestLog(StationId.Prep, response, out _, out float play);
+            yield return Wait(play + 0.1, pump);
+            peer.SendReliable(NetMessages.MiniGameDone(response.SessionId, 0, 1, prep));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}honest prep: accepted={response.Accepted} notice='{LastNotice()}' veggies={Game.State.OutputOf(StationId.Prep)} (expected True, CHOPPED VEGGIES, ChoppedVeggie)");
+            int alertsBeforeMalformed = hostAlerts.Count;
+
+            // 5) 형식이 깨진 패킷 (요청 번호도 다 안 들어 있는 짧은 요청) -> 호스트가 비정상 접근으로 알림
+            peer.SendReliable(new[] { (byte)NetMessageType.ItemRequest, (byte)1 });
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}malformed packet alerts: {Alerts()} newHostAlerts={hostAlerts.Count - alertsBeforeMalformed} (expected AbnormalAccess on both, 1)");
+
+            // 6) 클라이언트가 나감 -> 호스트에 연결 끊김 알림
+            peer.Dispose();
+            yield return Wait(1.0);
+            Debug.Log($"{Tag}client left alert: host={Last(hostAlerts)} (expected PlayerDisconnected)");
+            Game.AlertRaised -= recordHostAlert;
+            Debug.Log(Tag + "TAMPER TEST DONE");
+        }
+
+        private static string Last(List<AlertKind> alerts) => alerts.Count > 0 ? alerts[alerts.Count - 1].ToString() : "(none)";
 
         // --- 클라이언트가 미니게임을 하는 중에 호스트가 말없이 사라지는 경우 ---
 
@@ -477,6 +738,7 @@ namespace BurgerCoop.Tests
                     if (type == NetMessageType.ClientReady)
                     {
                         state.TryAddOrder(Game.ResolveRecipe(0), out _);
+                        GiveClientItemFor(state, StationId.Bun);   // 번 자르기는 번을 들고 있어야 한다
                         peer.SendReliable(NetMessages.StateSnapshot(state.CreateSnapshot()));
                         peer.SendReliable(NetMessages.MatchStart(FakeStart));
                         return;
@@ -506,7 +768,7 @@ namespace BurgerCoop.Tests
 
             var avatar = GameObject.Find("Player").GetComponent<PlayerAvatar>();
             yield return Wait(0.5, pump);
-            avatar.SetHeld(CarryItem.Bun);   // 번 자르기는 번을 들고 있어야 한다
+            Debug.Log($"{Tag}client hand from snapshot={avatar.Held} (expected Bun)");
             Find(StationId.Bun).Interact(avatar);
             while (!Game.Session.IsPlaying && Now < deadline)
             {
@@ -571,6 +833,7 @@ namespace BurgerCoop.Tests
                     if (type == NetMessageType.ClientReady)
                     {
                         state.TryAddOrder(Game.ResolveRecipe(0), out _);
+                        GiveClientItemFor(state, StationId.Bun);   // 번 자르기는 번을 들고 있어야 한다
                         sendSnapshot();
                         peer.SendReliable(NetMessages.MatchStart(FakeStart));
                     }
@@ -624,7 +887,7 @@ namespace BurgerCoop.Tests
             Debug.Log($"{Tag}orders at start: {Describe(Game.State)}");
 
             // 2) 실제 번 미니게임: 입력 없이 시간 초과로 끝나고 결과가 신뢰성 전송으로 호스트에 가야 한다.
-            avatar.SetHeld(CarryItem.Bun);   // 번 자르기는 번을 들고 있어야 한다
+            Debug.Log($"{Tag}client hand from snapshot={avatar.Held} (expected Bun)");
             Find(StationId.Bun).Interact(avatar);
             deadline = Now + StepTimeout;
             while (!Game.Session.IsPlaying && Now < deadline)
@@ -648,6 +911,8 @@ namespace BurgerCoop.Tests
                 InteractOutcome outcome = default;
                 bool got = false;
                 if (station == StationId.Stack) FillTray(state);
+                GiveClientItemFor(state, station);
+                sendSnapshot();
                 Game.Commands.Interact(station, o => { outcome = o; got = true; });
                 deadline = Now + StepTimeout;
                 while (!got && Now < deadline)

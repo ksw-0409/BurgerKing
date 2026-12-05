@@ -15,6 +15,13 @@ namespace BurgerCoop.Core
         public bool[] Tray;             // 쌓기대에 놓인 재료. KitchenState.TrayItems 순서
         public ItemStack[] Outputs;     // 조리대 위 결과물. StationId 번호 순서
         public OrderSnapshot[] Orders;
+        public HandSnapshot[] Hands;    // 플레이어 번호 순서. 손의 물건도 호스트가 원본을 갖는다
+    }
+
+    public class HandSnapshot
+    {
+        public ItemStack Held;
+        public ItemSpot[] Trail;
     }
 
     public class OrderSnapshot

@@ -69,6 +69,46 @@ namespace BurgerCoop.Kitchen
         [Tooltip("미니게임이 끝난 뒤 이 시간 동안은 새 상호작용을 받지 않는다")]
         [Min(0f)] public float interactCooldown = 0.25f;
 
+        [Header("요청 응답 (2인 협동)")]
+        [Tooltip("클라이언트가 상호작용, 물건 요청의 응답을 기다리는 최대 시간(초). 지나면 거절로 보고 다시 상호작용할 수 있게 한다. " +
+                 "너무 짧으면 느린 연결에서 호스트가 수락한 요청을 클라이언트가 거절로 처리해 손의 물건이 어긋날 수 있다")]
+        [Min(1f)] public float requestTimeoutSeconds = 5f;
+
+        [Header("이동 검증 (2인 협동: 호스트가 비호스트의 위치와 상호작용 거리를 확인한다)")]
+        [Tooltip("캐릭터가 갈 수 있는 영역의 왼쪽 아래 (월드 좌표). 이 밖의 위치는 거부한다")]
+        public Vector2 moveAreaMin = new Vector2(-10f, -5.625f);
+        [Tooltip("캐릭터가 갈 수 있는 영역의 오른쪽 위 (월드 좌표)")]
+        public Vector2 moveAreaMax = new Vector2(10f, 5.625f);
+        [Tooltip("이동 속도에 곱하는 여유. 물리 엔진이 겹침을 풀며 캐릭터를 조금 더 밀어내는 몫")]
+        [Min(1f)] public float moveSpeedTolerance = 1.25f;
+        [Tooltip("속도를 넘어 순간적으로 더 움직여도 봐주는 거리 (월드 단위). 이만큼까지 모아 두었다가 쓰고 초당 이만큼 다시 찬다. " +
+                 "그래서 계속 빨리 달리면 초당 이 값만큼만 더 갈 수 있다")]
+        [Min(0f)] public float moveSlack = 0.5f;
+        [Tooltip("상대 시계가 호스트 시계보다 앞서도 되는 시간 (초). 전송 지연이 갑자기 줄어든 몫이다. " +
+                 "시계를 빨리 돌려 이동 허용 거리를 늘리는 것을 막는다")]
+        [Min(0.1f)] public float moveClockTolerance = 1f;
+        [Tooltip("지연이 크게 튀었다가 돌아왔을 때 시계 기준을 되돌리는 속도 (초당 초). 이보다 느리게 빨라지는 시계는 잡지 못한다")]
+        [Range(0f, 0.5f)] public float moveClockRecovery = 0.1f;
+        [Tooltip("상호작용 거리에 더 봐주는 거리 (월드 단위). 호스트가 아는 상대 위치는 전송 지연만큼 늦기 때문이다")]
+        [Min(0f)] public float interactRangeTolerance = 1f;
+        [Tooltip("이 시간(초) 안에 이동/거리 위반이 아래 횟수만큼 쌓이면 비정상 접근으로 알린다")]
+        [Min(0.5f)] public float moveViolationWindow = 3f;
+        [Min(1)] public int moveViolationLimit = 5;
+
+        [Header("결과 검증 (2인 협동: 호스트가 비호스트의 입력 기록을 다시 계산한다)")]
+        [Tooltip("등장/결과/퇴장 연출과 왕복 지연을 합친 여유 (초). 결과가 기록의 플레이 시간보다 이보다 더 늦게 오면 거부한다")]
+        [Min(0f)] public float verifyBaseOverhead = 6f;
+        [Tooltip("라운드마다 더 주는 여유 (초). 패티의 라운드 사이 연출 몫")]
+        [Min(0f)] public float verifyOverheadPerRound = 2.5f;
+        [Tooltip("설거지 기록에서 인정하는 최대 프레임 수 (초당). 프레임을 부풀려 문지른 거리를 늘리는 것을 막는다")]
+        [Min(30f)] public float verifyMaxFps = 300f;
+        [Tooltip("재료 손질의 칼질 사이 최소 간격 (초). 사람 손으로 불가능한 연타를 거부한다")]
+        [Min(0f)] public float verifyMinChopInterval = 0.03f;
+        [Tooltip("번, 패티 재현에서 봐주는 시각 오차 (초). 프레임마다 Tick한 값과 한 번에 Tick한 값의 부동소수점 차이 몫")]
+        [Min(0f)] public float verifyTimeTolerance = 0.002f;
+        [Tooltip("재현 검증에 쓰는 미니게임 설정 에셋 (번, 패티, 쌓기, 설거지, 손질). 접속 해시에 넣어 양쪽 값이 다르면 접속을 거절한다")]
+        public ScriptableObject[] miniGameSettings;
+
         public MatchGradeRules ToMatchGrades() =>
             new MatchGradeRules(minGoldForS, minGoldForA, minGoldForB, minGoldForC);
 
@@ -76,6 +116,7 @@ namespace BurgerCoop.Kitchen
             new PricingRules(basePrice, pricePerStar, minStarsForS, minStarsForA, minStarsForB, minStarsForC);
 
         // 접속 때 양쪽 데이터가 같은지 확인하는 값. 메뉴와, 클라이언트의 복사본이 프롬프트 판단에 쓰는 한도를 담는다.
+        // 미니게임 설정도 넣는다. 다르면 정상 클라이언트의 결과가 재현 검증에서 조작으로 오인되기 때문이다.
         // 프로세스마다 달라지는 string.GetHashCode는 쓸 수 없다.
         public uint ComputeContentHash()
         {
@@ -92,12 +133,22 @@ namespace BurgerCoop.Kitchen
             Add(minPattyStars);
             Add(maxActiveOrders);
             Add(Mathf.RoundToInt(matchDurationSeconds));   // 양쪽 화면의 남은 시간이 같도록
+            // 호스트가 자기 값으로 비호스트의 이동 속도와 상호작용 거리를 검증하므로 양쪽 값이 같아야 한다
+            Add(Mathf.RoundToInt(playerSpeed * 100f));
+            Add(Mathf.RoundToInt(interactRange * 100f));
 
             foreach (var recipe in menu ?? System.Array.Empty<StackRecipe>())
             {
                 foreach (char c in recipe.DisplayName) Add(c);
                 Add((int)recipe.doneness);
                 foreach (var ingredient in recipe.ingredients) Add((int)ingredient);
+            }
+
+            // 필드를 하나씩 나열하지 않으려고 직렬화한 글자로 더한다. 같은 Unity 버전이면 양쪽 결과가 같다.
+            foreach (var miniGame in miniGameSettings ?? System.Array.Empty<ScriptableObject>())
+            {
+                if (miniGame == null) continue;
+                foreach (char c in JsonUtility.ToJson(miniGame)) Add(c);
             }
             return hash;
         }

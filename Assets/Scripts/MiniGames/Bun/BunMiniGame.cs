@@ -13,16 +13,20 @@ namespace BurgerCoop.MiniGames
         [SerializeField, Min(0f)] private float resultHoldSeconds = 0.3f;
 
         private BunGaugeLogic logic;
+        private BunLog log;
         private bool running;
         private bool resultPlaying;
 
         public MiniGameType Type => MiniGameType.Bun;
         public event Action<MiniGameResult> Completed;
+        public MiniGameLog Log => log;
+        public BunGaugeSettings Settings => settings;   // 호스트가 재현 검증기를 만들 때 읽는다
 
         public void Begin()
         {
             logic = new BunGaugeLogic(settings.markerSpeed, settings.threeStarHalfWidth,
                 settings.twoStarHalfWidth, settings.oneStarHalfWidth, settings.timeLimit);
+            log = new BunLog();
             view.ApplySettings(settings);
             view.SetMarker(logic.MarkerPosition);
 
@@ -49,6 +53,7 @@ namespace BurgerCoop.MiniGames
         private void OnPressed()
         {
             if (!running || resultPlaying) return;
+            log.PressTime = logic.Elapsed;
             logic.Press();
             StartCoroutine(ResultRoutine());
         }
@@ -66,6 +71,7 @@ namespace BurgerCoop.MiniGames
                 () => view.ShowStarsInstant(stars), resultHoldSeconds);
 
             var result = logic.Result;
+            result.log = log;
             Stop();
             Completed?.Invoke(result);
         }

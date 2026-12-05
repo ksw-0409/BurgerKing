@@ -8,7 +8,7 @@ namespace BurgerCoop.Network
 {
     public enum NetMessageType : byte
     {
-        PlayerState = 0,        // 비신뢰성: 위치, 방향, 활동, 든 물건
+        PlayerState = 0,        // 비신뢰성: 위치, 방향, 활동
         InteractRequest = 1,    // 신뢰성: 클라이언트 -> 호스트
         MiniGameDone = 2,       // 신뢰성: 클라이언트 -> 호스트
         MiniGameLeave = 3,      // 신뢰성: 클라이언트 -> 호스트
@@ -17,16 +17,18 @@ namespace BurgerCoop.Network
         Notify = 6,             // 신뢰성: 호스트 -> 클라이언트
         MatchStart = 7,         // 신뢰성: 호스트 -> 클라이언트
         ClientReady = 8,        // 신뢰성: 클라이언트 -> 호스트. 게임 씬을 다 불러왔다
-        ItemRequest = 9,        // 신뢰성: 클라이언트 -> 호스트. 전달대/쌓기대에 놓거나 집는다
+        ItemRequest = 9,        // 신뢰성: 클라이언트 -> 호스트. 전달대/쌓기대/창고에서 놓거나 집는다
         ItemResponse = 10,      // 신뢰성: 호스트 -> 클라이언트
         MatchEnd = 11,          // 신뢰성: 호스트 -> 클라이언트. 제한 시간이 끝났다. 번 돈과 서빙한 버거 목록
-        ClientHeld = 12,        // 신뢰성: 클라이언트 -> 호스트. 손의 물건과 자취. 나갔다 들어올 때 돌려주려고 호스트가 기록한다
+        // 12는 예전 ClientHeld(클라이언트가 알리던 손의 물건). 손을 호스트가 정하게 되며 지웠다. 번호를 다시 쓰지 않는다
+        Alert = 13,             // 신뢰성: 호스트 -> 클라이언트. 메시지 HUD에 띄울 알림 종류(AlertKind) 하나
     }
 
     public enum ItemRequestMode : byte
     {
         UseSpot = 0,
         PutBack = 1,
+        Storage = 2,   // 창고 칸에서 꺼내거나 도로 넣는다
     }
 
     public struct PlayerStateMessage
@@ -35,7 +37,6 @@ namespace BurgerCoop.Network
         public float X, Y;
         public float DirX, DirY;
         public PlayerActivity Activity;
-        public ItemStack Held;
 
         // 물리 엔진에 NaN이 들어가면 오브젝트가 망가지므로 적용하기 전에 확인한다.
         public bool IsFinite =>
@@ -48,8 +49,6 @@ namespace BurgerCoop.Network
         public float TimeLeft;   // 중간에 들어와도 남은 시간이 호스트와 같도록
         public float X, Y;           // 클라이언트를 놓을 자리
         public float HostX, HostY;   // 지금 호스트 캐릭터의 자리
-        public ItemStack Held;
-        public ItemSpot[] Trail;
         public bool Rejoin;
 
         public bool IsFinite =>
@@ -81,7 +80,6 @@ namespace BurgerCoop.Network
             w.Write(m.DirX);
             w.Write(m.DirY);
             w.Write((byte)m.Activity);
-            WriteStack(w, m.Held);
         });
 
         public static PlayerStateMessage ReadPlayerState(BinaryReader r) => new PlayerStateMessage
@@ -92,7 +90,6 @@ namespace BurgerCoop.Network
             DirX = r.ReadSingle(),
             DirY = r.ReadSingle(),
             Activity = (PlayerActivity)r.ReadByte(),
-            Held = ReadStack(r),
         };
 
         // 모르는 값은 빈손으로 본다. 없는 물건의 아이콘을 띄우지 않기 위해서다.
@@ -121,32 +118,29 @@ namespace BurgerCoop.Network
             return new ItemStack(item, r.ReadByte());
         }
 
-        // mode: 자리를 쓰는지(UseSpot), Esc로 원래 자리에 되돌리는지(PutBack). 되돌릴 때 spot은 쓰지 않는다.
-        public static byte[] ItemRequest(int requestId, ItemRequestMode mode, ItemSpot spot, ItemStack held, ItemSpot[] trail) =>
+        // mode: 자리를 쓰는지(UseSpot), Esc로 원래 자리에 되돌리는지(PutBack), 창고를 쓰는지(Storage).
+        // 손의 물건은 싣지 않는다. 호스트가 자기 상태의 손으로 판정한다. spot은 UseSpot, storageItem은 Storage에서만 쓴다.
+        public static byte[] ItemRequest(int requestId, ItemRequestMode mode, ItemSpot spot, CarryItem storageItem) =>
             Build(NetMessageType.ItemRequest, w =>
             {
                 w.Write(requestId);
                 w.Write((byte)mode);
                 w.Write((byte)spot);
-                WriteStack(w, held);
-                WriteTrail(w, trail);
+                w.Write((byte)storageItem);
             });
 
+        // 바뀐 손은 응답 직전에 보낸 스냅샷에 있으므로 응답은 수락 여부와 이유만 담는다.
         public static byte[] ItemResponse(int requestId, ItemOutcome o) => Build(NetMessageType.ItemResponse, w =>
         {
             w.Write(requestId);
             w.Write(o.Accepted);
             w.Write(o.Reason ?? "");
-            WriteStack(w, o.Held);
-            WriteTrail(w, o.Trail);
         });
 
         public static ItemOutcome ReadItemOutcome(BinaryReader r) => new ItemOutcome
         {
             Accepted = r.ReadBoolean(),
             Reason = NullIfEmpty(r.ReadString()),
-            Held = ReadStack(r),
-            Trail = ReadTrail(r),
         };
 
         private static void WriteTrail(BinaryWriter w, ItemSpot[] trail)
@@ -164,17 +158,21 @@ namespace BurgerCoop.Network
             return trail;
         }
 
-        public static byte[] MiniGameDone(int sessionId, int stars, int value) => Build(NetMessageType.MiniGameDone, w =>
+        // log: 호스트가 결과를 다시 계산할 입력 기록. 없으면 null (호스트는 거부한다)
+        public static byte[] MiniGameDone(int sessionId, int stars, int value, MiniGameLog log) => Build(NetMessageType.MiniGameDone, w =>
         {
             w.Write(sessionId);
             w.Write(stars);
             w.Write(value);
+            MiniGameLogCodec.Write(w, log);
         });
 
-        public static byte[] MiniGameLeave(int sessionId, int partialValue) => Build(NetMessageType.MiniGameLeave, w =>
+        // log: 설거지만 닦은 만큼을 확인하려고 보낸다. 나머지는 null
+        public static byte[] MiniGameLeave(int sessionId, int partialValue, MiniGameLog log) => Build(NetMessageType.MiniGameLeave, w =>
         {
             w.Write(sessionId);
             w.Write(partialValue);
+            MiniGameLogCodec.Write(w, log);
         });
 
         public static byte[] InteractResponse(int requestId, InteractOutcome o) => Build(NetMessageType.InteractResponse, w =>
@@ -186,6 +184,7 @@ namespace BurgerCoop.Network
             w.Write(o.SessionId);
             w.Write(o.OrderId);
             w.Write(o.Amount);
+            w.Write(o.Seed);
             w.Write(o.HasServe);
             if (!o.HasServe) return;
             w.Write(o.Serve.OrderId);
@@ -205,6 +204,7 @@ namespace BurgerCoop.Network
                 SessionId = r.ReadInt32(),
                 OrderId = r.ReadInt32(),
                 Amount = r.ReadInt32(),
+                Seed = r.ReadInt32(),
                 HasServe = r.ReadBoolean(),
             };
             if (o.HasServe)
@@ -244,6 +244,14 @@ namespace BurgerCoop.Network
                 w.Write(o.PlateReserved);
                 w.Write(o.TrayReserved);
             }
+
+            int hands = s.Hands == null ? 0 : s.Hands.Length;
+            w.Write((byte)hands);
+            for (int i = 0; i < hands; i++)
+            {
+                WriteStack(w, s.Hands[i]?.Held ?? ItemStack.Empty);
+                WriteTrail(w, s.Hands[i]?.Trail);
+            }
         });
 
         public static KitchenSnapshot ReadStateSnapshot(BinaryReader r)
@@ -282,10 +290,23 @@ namespace BurgerCoop.Network
                 o.TrayReserved = r.ReadBoolean();
                 s.Orders[i] = o;
             }
+
+            s.Hands = new HandSnapshot[r.ReadByte()];
+            for (int i = 0; i < s.Hands.Length; i++)
+                s.Hands[i] = new HandSnapshot { Held = ReadStack(r), Trail = ReadTrail(r) };
             return s;
         }
 
         public static byte[] Notify(string text) => Build(NetMessageType.Notify, w => w.Write(text));
+
+        public static byte[] Alert(AlertKind kind) => Build(NetMessageType.Alert, w => w.Write((byte)kind));
+
+        // 모르는 값이면 false. 알림 하나 때문에 연결을 끊지 않고 그 알림만 버린다.
+        public static bool TryReadAlert(BinaryReader r, out AlertKind kind)
+        {
+            kind = (AlertKind)r.ReadByte();
+            return Enum.IsDefined(typeof(AlertKind), kind);
+        }
 
         // 버거 한 개에 6바이트(메뉴 번호, 별, 등급, 가격)라 신뢰성 패킷 하나(1200B)에 이 수까지 넉넉히 들어간다.
         // 3분에 이만큼 서빙할 일은 없지만, 넘으면 뒤쪽 기록만 빠지고 돈은 그대로 맞다.
@@ -330,8 +351,6 @@ namespace BurgerCoop.Network
             w.Write(m.Y);
             w.Write(m.HostX);
             w.Write(m.HostY);
-            WriteStack(w, m.Held);
-            WriteTrail(w, m.Trail);
             w.Write(m.Rejoin);
         });
 
@@ -342,16 +361,8 @@ namespace BurgerCoop.Network
             Y = r.ReadSingle(),
             HostX = r.ReadSingle(),
             HostY = r.ReadSingle(),
-            Held = ReadStack(r),
-            Trail = ReadTrail(r),
             Rejoin = r.ReadBoolean(),
         };
-
-        public static byte[] ClientHeld(ItemStack held, ItemSpot[] trail) => Build(NetMessageType.ClientHeld, w =>
-        {
-            WriteStack(w, held);
-            WriteTrail(w, trail);
-        });
 
         public static byte[] ClientReady() => Build(NetMessageType.ClientReady);
 

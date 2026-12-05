@@ -775,7 +775,7 @@
 - 원본 HTML은 scratchpad의 `net_doc.html`이고, Edge 헤드리스로 PDF로 변환했다.
 
 ### 문서를 쓰며 찾은 문제 (수정하지 않음)
-- 호스트가 클라이언트 요청을 처리하다 예외가 나면 `HandleMessage`가 잡기만 하고 응답을 보내지 않는다. 클라이언트는 `HasPendingRequest`가 계속 true라 상호작용을 더 할 수 없다.
+- 호스트가 클라이언트 요청을 처리하다 예외가 나면 `HandleMessage`가 잡기만 하고 응답을 보내지 않는다. 클라이언트는 `HasPendingRequest`가 계속 true라 상호작용을 더 할 수 없다. -> 해결됨 (2026-12-04 클라이언트 상호작용 잠김 수정)
 - 손에 든 물건은 클라이언트가 요청에 실어 보내고 호스트가 그대로 믿는다. 설거지 결과 수도 64까지만 막고 실제로 들고 온 수와 비교하지 않는다.
 - 재접속을 넣으려면 떠난 플레이어의 세션(주문 선점)과 손에 든 물건(특히 접시)을 정리하는 처리가 필요하다.
 
@@ -1301,3 +1301,136 @@
 
 ### 확인
 - 컴파일 오류와 경고 없음. 반환구 칸(위에서 7번째 줄 오른쪽 끝)이 `tile_plates 1`인 것을 확인했다. 화면 확인은 하지 않았다.
+
+## 2026-12-03 비호스트 미니게임 결과 재현 검증 (사용자 요청)
+
+설계: `Docs/superpowers/specs/2026-12-03-minigame-replay-verification-design.md`. 정리는 `MULTIPLAYER_PLAN.md`의 "미니게임 결과 재현 검증".
+
+### 구현
+- 새 폴더 `MiniGames/Verification/` (Unity 비의존): `MiniGameLog`(번, 패티, 쌓기, 설거지, 손질 기록), `IMiniGameVerifier`(`VerifyContext`, `ReplayResult`, `VerifyResult`, `VerifyVerdict`), 검증기 5종, `MiniGameVerifierSet`(시간 창 `TimeWindow` 포함).
+- `KitchenRules`: 세션에 시작 시각, 시드, 수량을 둔다. `EnableVerification(검증기 묶음, 시계)`, `CompleteVerified`, `LeaveVerified`, `CompletionReport`를 추가했다. 기존 `Complete`/`Leave`의 처리부는 `Apply`/`Release`로 나눠 같이 쓴다. 패티 세션을 열 때 시드를 정해 `InteractOutcome.Seed`로 보낸다.
+- 미니게임: `IMiniGame.Log`를 추가하고 각 미니게임이 Logic에 들어간 입력만 기록한다. 시각은 Logic에 넣은 deltaTime 합이다(`BunGaugeLogic.Elapsed`, `StackAssemblyLogic.Elapsed` 추가, 손질은 따로 센다). `MiniGameResult.log`로 전달한다. 호스트가 읽을 `Settings`(쌓기는 `View`도) 접근자를 열었다. `PattyGrillLogic.StarsFor`를 빼내 검증기와 같은 식을 쓴다.
+- `MiniGameStation`: 패티에 호스트 시드를 넘기고, 설거지 결과와 Esc 나가기에 기록을 실어 보낸다. `IKitchenCommands.SubmitLeave`에 선택 인자 `log`.
+- 네트워크: `MiniGameDone`/`MiniGameLeave` 뒤에 기록(`MiniGameLogCodec`, 길이 상한 포함), `InteractResponse`에 시드. `ProtocolVersion` 13 -> 14. 기록이 깨지면 메시지는 받고 기록만 null로 읽어 거부한다(세션이 닫히도록). 호스트는 판정을 `[Verify]` 로그로 남기고, 교정과 거부는 양쪽 화면에 띄운다.
+- `GameManager.BuildVerifiers`: 미니게임 프리팹 설정과 쌓기 슬롯 사용 제한으로 검증기를 만든다. 하나라도 못 읽으면 검증을 끄고 오류를 남긴다.
+- `KitchenSettings`: `verifyBaseOverhead`(6), `verifyOverheadPerRound`(2.5), `verifyMaxFps`(300), `verifyMinChopInterval`(0.03), `verifyTimeTolerance`(0.002), `miniGameSettings`(5개 설정 에셋, 에셋에 연결함). 접속 해시에 미니게임 설정을 `JsonUtility.ToJson` 글자로 더한다.
+- 시연용 변조 `ResultTamper`(`UNITY_EDITOR || DEVELOPMENT_BUILD`에서만 동작): 클라이언트에서 F9 또는 `NetworkGame.tamper`로 `InflateClaim`(교정), `FakeBunTime`(거부)을 고른다.
+- 테스트: `MiniGameVerifierTests`(검증기별 정상/교정/거부, 프레임 단위 플레이와 호스트 재현 일치, 규칙 연결, 직렬화), `HonestLogs`(테스트용 기록). `NetworkE2E`의 가짜 클라이언트가 정상 기록을 보내도록 고쳤고 `Tools/Network Test/Host Catches Tampered Results`를 추가했다.
+
+### 설계와 다른 점
+- 기록 길이 상한은 `KitchenSettings`가 아니라 `MiniGameLogCodec`의 상수다. 메시지 형식의 일부라 `NetMessages.MaxMatchEndBurgers`처럼 두었다.
+- 경계 오차는 처음부터 허용했다. 번, 패티는 누른 시각을 `verifyTimeTolerance`만큼 앞뒤로 돌려 본 결과에 주장이 들어 있으면 주장을 쓴다. 설거지는 접시 1장의 0.01%.
+- 시간 창 여유는 1라운드 게임에도 라운드당 값이 한 번 더해진다(기본 8.5초).
+- `FakeBunTime`은 번만 변조한다.
+
+### 확인
+- Unity가 만든 csproj와 같은 참조, 정의로 `dotnet build`: 게임과 에디터(테스트) 어셈블리 모두 오류 0개.
+- `MiniGameVerifierTests`와 `KitchenRulesTests`를 Unity 밖에서 리플렉션으로 실행: 59개 통과, 1개 실패. 실패한 `KitchenRulesTests.LastPlateGoesToFirstRequest`는 HEAD에서도 기대 문구("NO CLEAN PLATE - WASH DISHES")와 실제 문구("NO CLEAN PLATE ON THE STACK")가 달라 이번 작업 전부터 실패하던 것이다.
+- Unity 에디터에서의 컴파일, EditMode 테스트 실행, `Tools/Network Test` E2E, 실제 2인 플레이는 하지 않았다. 열린 에디터가 아직 다시 불러오지 않았다.
+
+### 알려진 한계
+- 시간 창 기본값(6초 + 2.5초/라운드)은 연출 길이로 어림한 값이다. 실제 플레이에서 `[Verify]` 로그의 overhead를 보고 보정해야 한다. 클라이언트가 크게 멈추면(프레임 시간 상한 0.33초를 넘는 정지) 정상 결과가 거부될 수 있다.
+- 손질에서 한 프레임에 칼질이 두 번 들어오면(아주 낮은 FPS) 간격 0으로 거부된다.
+- 설거지 결과가 거부되면 넣은 더러운 접시는 돌아오지 않는다. 쌓기 슬롯 사용 제한은 접속 해시에 없다. 봇처럼 실시간으로 기록을 만드는 공격, 들고 온 접시 수, 손 물건, 이동은 검증하지 않는다.
+
+## 2026-12-04 인게임 메시지 HUD (사용자 요청)
+
+계획: `Docs/superpowers/plans/2026-12-04-message-hud-plan.md`. 결정: 비정상 접근은 양쪽에 띄움, 결과창 위에도 띄움, 미니게임 오류 시연용 변조 모드는 추가하지 않음.
+
+### 구현
+- 새 파일 `Core/AlertKind.cs`: 알림 종류 `PlayerDisconnected`, `MiniGameError`, `AbnormalAccess`.
+- 새 파일 `Kitchen/AlertTexts.cs`: 종류별 한국어 문구.
+- `GameManager`: `AlertRaised` 이벤트와 `Alert(kind)`. 기존 `Notify`/`Message`(구독자 없음, 영어 개발용 문구)와 분리했다.
+- 새 파일 `Kitchen/MessageHud.cs`: 좌상단 검정 글자. 자체 Canvas(정렬 600, 결과창 500 위), 최대 3줄, 4초 유지 후 0.5초 동안 사라짐, 같은 종류가 다시 오면 시간만 다시 채움. 결과창의 어두운 배경에서도 읽히게 흰 외곽선(`useOutline`, 끌 수 있음). 플레이 중 컴포넌트 메뉴 `Test: Show All Alerts`로 모양 확인.
+- `Main.unity`: HUD Canvas 맨 끝에 `MessageHud` 오브젝트 추가.
+- 검증 분류: `VerifyFault`(None, Timing, BrokenLog, Tampered)를 `VerifyResult`/`ReplayResult`에 추가. `ReplayResult.Broken`은 `WRONG LOG`, `BROKEN LOG`에 쓴다. 시간 창 위반은 Timing, 기록 없음과 종류 불일치는 BrokenLog, 그 밖의 불가능한 값과 교정(Corrected)은 Tampered.
+- `CompletionReport.Alert`: Timing, BrokenLog -> `MiniGameError`, Tampered -> `AbnormalAccess`.
+- 네트워크: `NetMessageType.Alert = 13`(종류 byte 하나), `NetMessages.Alert`/`TryReadAlert`(모르는 값은 버림). `ProtocolVersion` 14 -> 15.
+- `NetworkGame`: 비호스트가 나가면 호스트에 연결 끊김 알림. 검증 결과 알림을 호스트에 띄우고 비호스트에 보냄. 호스트가 형식이 깨진 패킷을 받으면 양쪽에 비정상 접근 알림. 비호스트는 받은 알림을 띄움.
+- 테스트: `FaultSeparatesTimingBrokenLogAndTampering`, `AlertRoundTripsAndUnknownKindIsIgnored`, 규칙 테스트에 `report.Alert` 확인. `Tools/Network Test/Host Catches Tampered Results`에 양쪽 알림, 깨진 패킷, 나감 알림 로그를 추가했다.
+
+### 확인
+- Unity csproj와 같은 참조로 `dotnet build`: 게임과 에디터 어셈블리 오류 0개(경고 4개는 기존 `ItemIconSet`).
+- `MiniGameVerifierTests`, `KitchenRulesTests`를 Unity 밖에서 리플렉션으로 실행: 61개 통과, 1개 실패. 실패는 전부터 있던 `LastPlateGoesToFirstRequest` 문구 불일치다.
+- Unity 에디터 컴파일, 씬에서 HUD 모양, `Tools/Network Test` E2E, 2인 플레이는 확인하지 않았다. 새 스크립트의 .meta는 직접 만들었다(에디터가 아직 불러오지 않음).
+
+### 알려진 한계
+- `WRONG ROUND COUNT`, `WRONG CHOP COUNT`처럼 개수가 맞지 않는 기록은 형식 깨짐이 아니라 조작(Tampered)으로 분류된다.
+- 비호스트는 호스트가 보낸 깨진 패킷을 의심하지 않는다(로그만 남김).
+- 기존 영어 `Notify` 문구는 여전히 화면에 나오지 않는다.
+
+## 2026-12-04 클라이언트 상호작용 잠김 수정 (사용자 요청)
+
+2026-11-08 기록의 "호스트가 클라이언트 요청을 처리하다 예외가 나면 응답을 보내지 않는다" 문제를 고쳤다.
+
+### 구현
+- 호스트 `NetworkGame.DispatchOnHost`: `InteractRequest`, `ItemRequest`의 규칙 호출(`Interact`, `UseSpot`, `ReturnItem`)을 `RunRule`로 감쌌다. 예외가 나면 `Debug.LogException`으로 남기고 기존 `InteractOutcome.Reject`/`ItemOutcome.Reject`("REQUEST FAILED - TRY AGAIN")를 같은 requestId로 보낸다. 메시지 형식은 그대로라 `ProtocolVersion`은 올리지 않았다(15 유지).
+- 클라이언트 `ClientCommands`: 응답 대기 시간 제한. `ExpirePending(deltaTime)`을 `NetworkGame.LateUpdate`에서 매 프레임 부르고, 제한 시간이 지나면 대기를 풀고 거절("NO RESPONSE FROM HOST")로 콜백한다.
+  - 제한 시간은 `KitchenSettings.requestTimeoutSeconds`(기본 5초, 최소 1초, "요청 응답 (2인 협동)" 묶음). 에셋에도 값을 넣었다. 각자 로컬 값이라 접속 해시에는 넣지 않았다.
+  - 늦게 온 응답: `pendingRequestId`를 그대로 두므로 다음 요청 전에는 콜백이 비어서, 다음 요청 뒤에는 번호가 달라서 기존 비교로 버려진다.
+  - 포기한 상호작용이 늦게 수락되어 미니게임 세션이 열려 있으면, 클라이언트는 그 미니게임을 열지 않았으므로 바로 `SubmitLeave(세션, 0)`을 보내 주문 선점을 푼다(값 0이면 검증 없이 해제된다).
+- 거절 처리 확인: `Station.Interact`와 `ItemSpots.Apply`는 거절이면 알림만 띄우고 손의 물건, 자취, 활동을 바꾸지 않는다. 호스트도 수락일 때만 `clientRecord`를 바꾸므로 거절 응답으로 양쪽 손 기록이 어긋나지 않는다.
+
+### 확인
+- Unity csproj로 `dotnet build`(에디터 어셈블리, 게임 어셈블리 포함): 오류 0개, 경고 4개는 기존 `ItemIconSet`.
+- 플레이 테스트, Unity 에디터 컴파일, `Tools/Network Test` E2E는 하지 않았다(사용자가 직접 플레이 테스트).
+
+### 알려진 한계
+- 규칙이 상태를 일부 바꾼 뒤 예외가 나면 그 변경은 되돌리지 않는다. 바뀐 주방 상태는 스냅샷으로 클라이언트에 전해지지만, 예를 들어 전달대에서 꺼낸 직후 예외가 나면 그 물건은 사라진다.
+- 제한 시간이 지난 뒤 늦게 수락된 물건 요청(놓기, 집기, 되돌리기)은 되돌리지 않는다. 호스트는 옮겼는데 클라이언트 손은 그대로라 물건이 사라지거나 겹칠 수 있다. 호스트가 이제 예외에도 응답하므로 5초 넘게 응답이 늦는 경우(연결이 거의 끊긴 상태)에만 생긴다.
+- 형식이 깨진 요청 패킷(requestId를 읽기 전후의 `EndOfStreamException`)은 여전히 응답 없이 버리며, 이 경우는 클라이언트 시간 제한으로 풀린다.
+
+## 2026-12-05 손에 든 물건 호스트 권한 (사용자 요청)
+
+손에 든 물건의 원본을 각 클라이언트에서 호스트의 주방 상태로 옮겨, 서버와 클라이언트의 손이 스냅샷마다 같아지게 했다. 설계는 `Docs/superpowers/specs/2026-12-05-held-item-authority-design.md`, 구현 계획은 `Docs/superpowers/plans/2026-12-05-held-item-authority-plan.md`.
+
+### 구현
+- `KitchenState`: 플레이어별 손(`ItemStack`)과 자취(`ItemSpot[]`). `HeldOf`, `TrailOf`, `SetHeld`(빈손이면 자취도 비움, 바뀔 때만 `Changed`). 스냅샷에 `Hands`를 넣고, 없는 손은 빈손으로 복원한다.
+- `KitchenRules`: 손을 바꾸는 공개 API는 `UseSpot(playerId, spot)`, `UseStorage(playerId, item)`, `ReturnItem(playerId)`뿐이다. 손의 물건과 자취는 요청이 아니라 상태에서 읽는다.
+  - 장소 상호작용은 손의 물건을 확인한다(`HandReason`, 문구는 기존 클라이언트 프롬프트와 같음). 미니게임을 열 때 손에서 재료를 가져가고, 나가기, 시작 실패, 연결 끊김이면 돌려주며, 완료되면 소모한다. 결과가 거부되면 번, 고기, 야채는 돌려주지 않는다.
+  - 설거지는 손의 더러운 접시 수(최대 `MaxPlatesPerWash`)를 가져가고, 닦지 못한 접시는 손에 돌려준다(결과가 거부되어도 돌려준다). `DishVerifier`는 기록의 접시 수가 들고 온 수와 다르면 거부한다.
+  - 미니게임 세션 중에는 손 변경과 다른 상호작용을 막는다(`FINISH THE MINI-GAME FIRST`).
+  - 창고는 씬의 창고 칸 목록(`SetStorageItems`, `GameManager.StartMatch`에서 채움)에 있는 물건만 꺼낼 수 있다.
+- 클라이언트 쪽(`ItemStorage`, `IItemSpot`, `MiniGameStation`, `ServeStation`): `player.SetHeld`를 모두 지우고 요청만 보낸다. 거절일 때만 알림을 띄운다. 캐릭터의 손은 `NetworkGame.ApplyHands`가 `State.Changed`마다 상태에서 맞추는 표시용 사본이다(혼자 하기, 호스트, 클라이언트 모두).
+- 네트워크: `ClientHeld` 메시지(12, 재사용하지 않음)와 `PlayerState`, `MatchStart`, `ItemResponse`의 손 필드를 지웠다. `ItemRequest`에 `Storage` 모드와 창고 물건을 넣었다. 스냅샷 끝에 손 개수와 손별 물건, 자취를 붙였다. `ProtocolVersion` 15 -> 16.
+- `PlayerSlotRecord`는 재접속 위치만 기억한다. 손은 주방 상태에 남아 재접속 때 스냅샷으로 돌아간다.
+- 테스트: `KitchenRulesTests`(손 스냅샷, 창고, 세션의 재료 소모와 반환, 설거지 접시 수, 세션 중 잠금, 서빙, 자취 없는 내려놓기, 요청 왕복, 연결 끊김 반환 등), `MiniGameVerifierTests`(접시 수 불일치, 거부된 설거지와 번), `NetworkE2E`(요청 전에 호스트 상태에서 손을 채우도록 수정).
+- `MULTIPLAYER_PLAN.md`에 손 동기화 구조와 메시지 표 변경을 반영했다.
+
+### 확인
+- Unity csproj로 `dotnet build`: 게임과 에디터 어셈블리 오류 0개(경고 4개는 기존 `ItemIconSet`).
+- `KitchenRulesTests`, `MiniGameVerifierTests`를 Unity 밖에서 리플렉션으로 실행: 76개 통과, 1개 실패. 실패는 전부터 있던 `LastPlateGoesToFirstRequest` 문구 불일치다.
+- Unity 에디터 컴파일, 에디터 안 EditMode 테스트, `Tools/Network Test` E2E, 2인 플레이는 확인하지 않았다.
+
+### 알려진 한계
+- 보장 범위: 원본이 호스트 하나라, 클라이언트는 응답 직전에 오는 스냅샷을 받은 뒤 호스트와 같은 손을 가진다. 그 사이(왕복 지연 동안)는 이전 손이 보인다. 예측 표시는 하지 않는다.
+- 창고에서 꺼내기도 이제 호스트를 거치므로 클라이언트는 왕복 지연만큼 늦게 손에 들어온다.
+- 2026-12-04 기록의 "제한 시간 뒤 늦게 수락된 물건 요청으로 물건이 사라지거나 겹칠 수 있다" 문제는 손을 스냅샷에서 받으므로 해소되었다.
+- 한 번에 닦는 접시 상한(64)을 넘는 접시는 손에 남는다.
+- 이동 위치와 상호작용 거리는 여전히 검증하지 않는다.
+
+## 2026-12-05 이동 위치와 상호작용 거리 검증 (사용자 요청)
+
+호스트가 비호스트의 UDP 위치를 그대로 적용하고, 장소/자리 요청도 위치와 상관없이 처리하던 문제를 막았다. 구조는 `MULTIPLAYER_PLAN.md`의 "이동 위치와 상호작용 거리 검증"에 정리했다.
+
+### 구현
+- `Network/MovementVerifier.cs`(Unity 비의존): `MovementVerifier`(영역, 속도, 시계 판정. 통과한 마지막 위치를 기억), `ViolationCounter`(짧은 시간에 몰린 위반만 알림), `MovementLimits`, `MoveVerdict`.
+  - 경과 시간은 상대가 보낸 시각으로 재고(몰림, 유실에 강함), 상대 시계가 호스트 시계보다 앞서는지 함께 본다. 시계 기준은 가장 늦게 온 패킷의 오프셋이고 초당 `moveClockRecovery`씩 내려와 지연이 튄 뒤 풀린다.
+  - 속도 초과 여유는 패킷마다 주지 않고 최대 `moveSlack`까지 모아 두고 초당 `moveSlack`씩 채운다. 패킷마다 주면 20Hz에서 초당 6 단위가 더해져 2배 속도도 통과했다.
+- `Kitchen/InteractionReach.cs`: 장소(`Station.All`)와 자리(`ItemSpots.All`)까지의 거리. `IItemSpot.Serves(spot, storageItem)`를 추가해 6개 자리 구현이 자기 요청인지 답한다.
+- `NetworkGame`(호스트): 판 시작과 재접속에서 검증 기준을 놓은 자리로 잡는다. 위치 패킷은 통과할 때만 그리고, 미니게임 활동은 그 세션이 열려 있을 때만 믿는다. `InteractRequest`, `ItemRequest`(되돌리기 제외)는 거리 밖이면 `TOO FAR AWAY`로 거절한다. 위반은 `[Verify]` 경고, 몰리면 `AbnormalAccess` 알림.
+- `KitchenSettings`: "이동 검증" 묶음(`moveAreaMin/Max`, `moveSpeedTolerance`, `moveSlack`, `moveClockTolerance`, `moveClockRecovery`, `interactRangeTolerance`, `moveViolationWindow`, `moveViolationLimit`), 에셋에도 값을 넣었다. `playerSpeed`, `interactRange`를 접속 해시에 넣었다(다른 빌드끼리는 접속 거절). 캐릭터 속도는 `BeginLocalPlay`에서 `playerSpeed`로 맞춘다(지금까지 쓰이지 않던 값, 프리팹 값과 같은 6.5).
+- 메시지 형식은 바뀌지 않아 `ProtocolVersion`은 16 그대로다.
+- 테스트: `MovementVerifierTests`(16개: 정상 걷기, 몰림, 유실, 순간이동, 계속 2배 속도, 거부 뒤 회복, 영역 밖, 시계 역행/점프/1.5배, 지연 튐 회복, 재설정, 위반 횟수). `NetworkE2E`의 가짜 상대가 `FakeWalker`로 장소까지 걸어간 뒤 요청하도록 고쳤고(Host, Timeout, Tamper), `Host Survives Bad Messages`에 순간이동/영역 밖 위치와 먼 요청 확인을 더했다.
+
+### 확인
+- Unity csproj로 `dotnet build`(새 파일을 csproj에 추가): 게임과 에디터 어셈블리 오류 0개(경고 4개는 기존 `ItemIconSet`).
+- `MovementVerifierTests`, `KitchenRulesTests`, `MiniGameVerifierTests`를 Unity 밖에서 리플렉션으로 실행: 92개 통과, 1개 실패. 실패는 전부터 있던 `LastPlateGoesToFirstRequest` 문구 불일치다.
+- Unity 에디터 컴파일, 에디터 안 EditMode 테스트, `Tools/Network Test` E2E, 2인 플레이는 확인하지 않았다. 새 스크립트의 .meta는 직접 만들었다.
+
+### 알려진 한계
+- 벽은 보지 않는다. 걷는 속도 안에서 벽이나 조리대를 통과하는 조작은 막지 못한다.
+- 거부된 위치를 클라이언트에 바로잡아 주는 메시지는 없다. 조작한 클라이언트 화면과 호스트 화면의 위치가 달라지지만, 판정은 호스트가 통과시킨 위치로 한다.
+- 1.1배보다 느린 시계 가속은 잡지 못한다(속도 여유 안).
+- 영역 기본값은 카메라 화면(가로 20, 세로 11.25)이다. 주방 맵이 화면보다 커지면 `moveAreaMin/Max`를 맞춰야 한다.
+- 호스트 자신의 위치는 검증하지 않는다(호스트가 신뢰 기준).

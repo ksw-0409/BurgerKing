@@ -14,10 +14,9 @@ namespace BurgerCoop.Kitchen
         protected override string PlayerReason(PlayerAvatar player) =>
             player.Held == CarryItem.Burger ? null : "NEED A BURGER - TAKE IT FROM THE STACK";
 
-        // 결과 문구는 양쪽 모두에게 따로 알리고, 계산서는 서빙한 사람에게만 띄운다.
+        // 결과 문구는 양쪽 모두에게 따로 알리고, 계산서는 서빙한 사람에게만 띄운다. 손은 호스트가 비운다.
         protected override void OnAccepted(PlayerAvatar player, InteractOutcome outcome)
         {
-            player.SetHeld(CarryItem.None);
             if (outcome.HasServe) Game.NotifyServed(outcome.Serve, player);
         }
     }

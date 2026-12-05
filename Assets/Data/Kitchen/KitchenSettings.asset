@@ -38,3 +38,24 @@ MonoBehaviour:
   interactRange: 1.8
   minigameInputGuard: 0.25
   interactCooldown: 0.25
+  requestTimeoutSeconds: 5
+  moveAreaMin: {x: -10, y: -5.625}
+  moveAreaMax: {x: 10, y: 5.625}
+  moveSpeedTolerance: 1.25
+  moveSlack: 0.5
+  moveClockTolerance: 1
+  moveClockRecovery: 0.1
+  interactRangeTolerance: 1
+  moveViolationWindow: 3
+  moveViolationLimit: 5
+  verifyBaseOverhead: 6
+  verifyOverheadPerRound: 2.5
+  verifyMaxFps: 300
+  verifyMinChopInterval: 0.03
+  verifyTimeTolerance: 0.002
+  miniGameSettings:
+  - {fileID: 11400000, guid: 3f8b3da5ff8b205498ae0ef21167ef13, type: 2}
+  - {fileID: 11400000, guid: 9cd4eb70af9ccbf49aadcf091df4a150, type: 2}
+  - {fileID: 11400000, guid: 5e224c4289687724db683202bd592fe1, type: 2}
+  - {fileID: 11400000, guid: c09409f8c0449c945a652ee618cd920e, type: 2}
+  - {fileID: 11400000, guid: 72bb0d75cc025d54987848849eee7af9, type: 2}

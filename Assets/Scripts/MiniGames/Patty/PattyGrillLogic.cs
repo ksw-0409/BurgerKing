@@ -66,9 +66,13 @@ namespace BurgerCoop.MiniGames
                 int count = 0;
                 foreach (var o in outcomes)
                     if (o == PattyRoundOutcome.Success || o == PattyRoundOutcome.Perfect) count++;
-                return rounds > 0 ? (int)Math.Round(count * 3.0 / rounds, MidpointRounding.AwayFromZero) : 0;
+                return StarsFor(count, rounds);
             }
         }
+
+        // 성공한 라운드 수를 별로 바꾼다. 호스트의 재현 검증(PattyVerifier)도 같은 식을 쓴다.
+        public static int StarsFor(int successes, int rounds) =>
+            rounds > 0 ? (int)Math.Round(successes * 3.0 / rounds, MidpointRounding.AwayFromZero) : 0;
 
         public float Accuracy
         {
