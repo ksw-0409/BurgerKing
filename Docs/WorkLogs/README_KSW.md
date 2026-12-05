@@ -1408,3 +1408,29 @@
 - 2026-12-04 기록의 "제한 시간 뒤 늦게 수락된 물건 요청으로 물건이 사라지거나 겹칠 수 있다" 문제는 손을 스냅샷에서 받으므로 해소되었다.
 - 한 번에 닦는 접시 상한(64)을 넘는 접시는 손에 남는다.
 - 이동 위치와 상호작용 거리는 여전히 검증하지 않는다.
+
+## 2026-12-05 이동 위치와 상호작용 거리 검증 (사용자 요청)
+
+호스트가 비호스트의 UDP 위치를 그대로 적용하고, 장소/자리 요청도 위치와 상관없이 처리하던 문제를 막았다. 구조는 `MULTIPLAYER_PLAN.md`의 "이동 위치와 상호작용 거리 검증"에 정리했다.
+
+### 구현
+- `Network/MovementVerifier.cs`(Unity 비의존): `MovementVerifier`(영역, 속도, 시계 판정. 통과한 마지막 위치를 기억), `ViolationCounter`(짧은 시간에 몰린 위반만 알림), `MovementLimits`, `MoveVerdict`.
+  - 경과 시간은 상대가 보낸 시각으로 재고(몰림, 유실에 강함), 상대 시계가 호스트 시계보다 앞서는지 함께 본다. 시계 기준은 가장 늦게 온 패킷의 오프셋이고 초당 `moveClockRecovery`씩 내려와 지연이 튄 뒤 풀린다.
+  - 속도 초과 여유는 패킷마다 주지 않고 최대 `moveSlack`까지 모아 두고 초당 `moveSlack`씩 채운다. 패킷마다 주면 20Hz에서 초당 6 단위가 더해져 2배 속도도 통과했다.
+- `Kitchen/InteractionReach.cs`: 장소(`Station.All`)와 자리(`ItemSpots.All`)까지의 거리. `IItemSpot.Serves(spot, storageItem)`를 추가해 6개 자리 구현이 자기 요청인지 답한다.
+- `NetworkGame`(호스트): 판 시작과 재접속에서 검증 기준을 놓은 자리로 잡는다. 위치 패킷은 통과할 때만 그리고, 미니게임 활동은 그 세션이 열려 있을 때만 믿는다. `InteractRequest`, `ItemRequest`(되돌리기 제외)는 거리 밖이면 `TOO FAR AWAY`로 거절한다. 위반은 `[Verify]` 경고, 몰리면 `AbnormalAccess` 알림.
+- `KitchenSettings`: "이동 검증" 묶음(`moveAreaMin/Max`, `moveSpeedTolerance`, `moveSlack`, `moveClockTolerance`, `moveClockRecovery`, `interactRangeTolerance`, `moveViolationWindow`, `moveViolationLimit`), 에셋에도 값을 넣었다. `playerSpeed`, `interactRange`를 접속 해시에 넣었다(다른 빌드끼리는 접속 거절). 캐릭터 속도는 `BeginLocalPlay`에서 `playerSpeed`로 맞춘다(지금까지 쓰이지 않던 값, 프리팹 값과 같은 6.5).
+- 메시지 형식은 바뀌지 않아 `ProtocolVersion`은 16 그대로다.
+- 테스트: `MovementVerifierTests`(16개: 정상 걷기, 몰림, 유실, 순간이동, 계속 2배 속도, 거부 뒤 회복, 영역 밖, 시계 역행/점프/1.5배, 지연 튐 회복, 재설정, 위반 횟수). `NetworkE2E`의 가짜 상대가 `FakeWalker`로 장소까지 걸어간 뒤 요청하도록 고쳤고(Host, Timeout, Tamper), `Host Survives Bad Messages`에 순간이동/영역 밖 위치와 먼 요청 확인을 더했다.
+
+### 확인
+- Unity csproj로 `dotnet build`(새 파일을 csproj에 추가): 게임과 에디터 어셈블리 오류 0개(경고 4개는 기존 `ItemIconSet`).
+- `MovementVerifierTests`, `KitchenRulesTests`, `MiniGameVerifierTests`를 Unity 밖에서 리플렉션으로 실행: 92개 통과, 1개 실패. 실패는 전부터 있던 `LastPlateGoesToFirstRequest` 문구 불일치다.
+- Unity 에디터 컴파일, 에디터 안 EditMode 테스트, `Tools/Network Test` E2E, 2인 플레이는 확인하지 않았다. 새 스크립트의 .meta는 직접 만들었다.
+
+### 알려진 한계
+- 벽은 보지 않는다. 걷는 속도 안에서 벽이나 조리대를 통과하는 조작은 막지 못한다.
+- 거부된 위치를 클라이언트에 바로잡아 주는 메시지는 없다. 조작한 클라이언트 화면과 호스트 화면의 위치가 달라지지만, 판정은 호스트가 통과시킨 위치로 한다.
+- 1.1배보다 느린 시계 가속은 잡지 못한다(속도 여유 안).
+- 영역 기본값은 카메라 화면(가로 20, 세로 11.25)이다. 주방 맵이 화면보다 커지면 `moveAreaMin/Max`를 맞춰야 한다.
+- 호스트 자신의 위치는 검증하지 않는다(호스트가 신뢰 기준).

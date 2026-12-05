@@ -74,6 +74,27 @@ namespace BurgerCoop.Kitchen
                  "너무 짧으면 느린 연결에서 호스트가 수락한 요청을 클라이언트가 거절로 처리해 손의 물건이 어긋날 수 있다")]
         [Min(1f)] public float requestTimeoutSeconds = 5f;
 
+        [Header("이동 검증 (2인 협동: 호스트가 비호스트의 위치와 상호작용 거리를 확인한다)")]
+        [Tooltip("캐릭터가 갈 수 있는 영역의 왼쪽 아래 (월드 좌표). 이 밖의 위치는 거부한다")]
+        public Vector2 moveAreaMin = new Vector2(-10f, -5.625f);
+        [Tooltip("캐릭터가 갈 수 있는 영역의 오른쪽 위 (월드 좌표)")]
+        public Vector2 moveAreaMax = new Vector2(10f, 5.625f);
+        [Tooltip("이동 속도에 곱하는 여유. 물리 엔진이 겹침을 풀며 캐릭터를 조금 더 밀어내는 몫")]
+        [Min(1f)] public float moveSpeedTolerance = 1.25f;
+        [Tooltip("속도를 넘어 순간적으로 더 움직여도 봐주는 거리 (월드 단위). 이만큼까지 모아 두었다가 쓰고 초당 이만큼 다시 찬다. " +
+                 "그래서 계속 빨리 달리면 초당 이 값만큼만 더 갈 수 있다")]
+        [Min(0f)] public float moveSlack = 0.5f;
+        [Tooltip("상대 시계가 호스트 시계보다 앞서도 되는 시간 (초). 전송 지연이 갑자기 줄어든 몫이다. " +
+                 "시계를 빨리 돌려 이동 허용 거리를 늘리는 것을 막는다")]
+        [Min(0.1f)] public float moveClockTolerance = 1f;
+        [Tooltip("지연이 크게 튀었다가 돌아왔을 때 시계 기준을 되돌리는 속도 (초당 초). 이보다 느리게 빨라지는 시계는 잡지 못한다")]
+        [Range(0f, 0.5f)] public float moveClockRecovery = 0.1f;
+        [Tooltip("상호작용 거리에 더 봐주는 거리 (월드 단위). 호스트가 아는 상대 위치는 전송 지연만큼 늦기 때문이다")]
+        [Min(0f)] public float interactRangeTolerance = 1f;
+        [Tooltip("이 시간(초) 안에 이동/거리 위반이 아래 횟수만큼 쌓이면 비정상 접근으로 알린다")]
+        [Min(0.5f)] public float moveViolationWindow = 3f;
+        [Min(1)] public int moveViolationLimit = 5;
+
         [Header("결과 검증 (2인 협동: 호스트가 비호스트의 입력 기록을 다시 계산한다)")]
         [Tooltip("등장/결과/퇴장 연출과 왕복 지연을 합친 여유 (초). 결과가 기록의 플레이 시간보다 이보다 더 늦게 오면 거부한다")]
         [Min(0f)] public float verifyBaseOverhead = 6f;
@@ -112,6 +133,9 @@ namespace BurgerCoop.Kitchen
             Add(minPattyStars);
             Add(maxActiveOrders);
             Add(Mathf.RoundToInt(matchDurationSeconds));   // 양쪽 화면의 남은 시간이 같도록
+            // 호스트가 자기 값으로 비호스트의 이동 속도와 상호작용 거리를 검증하므로 양쪽 값이 같아야 한다
+            Add(Mathf.RoundToInt(playerSpeed * 100f));
+            Add(Mathf.RoundToInt(interactRange * 100f));
 
             foreach (var recipe in menu ?? System.Array.Empty<StackRecipe>())
             {

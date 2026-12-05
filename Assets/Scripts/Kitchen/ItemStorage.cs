@@ -64,6 +64,8 @@ namespace BurgerCoop.Kitchen
             });
         }
 
+        public bool Serves(ItemSpot spot, CarryItem storageItem) => spot == ItemSpot.Storage && storageItem == item;
+
         private string ItemName => CarryItemNames.Of(item);
 
         private void OnEnable()

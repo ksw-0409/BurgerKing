@@ -58,6 +58,59 @@ namespace BurgerCoop.Tests
 
         private static GameManager Game => GameManager.Instance;
         private static double Now => EditorApplication.timeSinceStartup;
+
+        // 호스트가 상대 위치의 이동 속도와 상호작용 거리를 검증하므로, 가짜 상대는 걷는 속도로 장소까지 가서 요청한다.
+        private static readonly Vector2 ClientStart = new Vector2(4f, 0f);
+
+        private static Vector2 StationPosition(StationId station) =>
+            Station.All.Find(each => each.Id == station).transform.position;
+
+        // 가짜 상대의 위치. 목표까지 걷는 속도로 옮기며 0.05초마다 위치를 보낸다(벽은 무시한다. 호스트는 벽을 보지 않는다).
+        private sealed class FakeWalker
+        {
+            private const float Speed = 5f;   // 실제 이동 속도(6.5)보다 느리게
+            private const double Interval = 0.05;
+
+            private double nextSend;
+            public Vector2 Position;
+            public Vector2 Goal;
+            public PlayerActivity Activity = PlayerActivity.Moving;
+
+            public FakeWalker(Vector2 start)
+            {
+                Position = start;
+                Goal = start;
+            }
+
+            public bool Arrived => Position == Goal;
+
+            // 프레임이 늦어도 한 번에 Interval만큼만 걸으므로 실제로는 Speed보다 느리게 간다.
+            public void Pump(NetPeer peer)
+            {
+                if (Now < nextSend) return;
+                nextSend = Now + Interval;
+                Vector2 before = Position;
+                Position = Vector2.MoveTowards(Position, Goal, Speed * (float)Interval);
+                Vector2 direction = Position - before;
+                peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage
+                {
+                    SentAt = (float)Now, X = Position.x, Y = Position.y, DirX = direction.x, DirY = direction.y, Activity = Activity,
+                }), Now);
+            }
+        }
+
+        // 장소까지 걸어간 뒤, 마지막 위치가 호스트에 닿을 때까지 조금 더 기다린다.
+        private static IEnumerator WalkTo(FakeWalker walker, StationId station, Action pump)
+        {
+            walker.Goal = StationPosition(station);
+            double until = Now + StepTimeout;
+            while (!walker.Arrived && Now < until)
+            {
+                pump();
+                yield return null;
+            }
+            yield return Wait(0.3, pump);
+        }
         private static bool MatchRunning => Game != null && Game.MatchRunning;
 
         private static uint ContentHash =>
@@ -202,17 +255,12 @@ namespace BurgerCoop.Tests
                 }
             };
 
-            var activity = PlayerActivity.Moving;
-            float x = 2f;
-            double nextState = 0;
+            var walker = new FakeWalker(ClientStart);
             double deadline = Now + StepTimeout;
             Action pump = () =>
             {
                 peer.Update(Now);
-                if (!started || Now < nextState) return;
-                nextState = Now + 0.05;
-                x += 0.01f;
-                peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = x, Y = 1f, DirX = 1f, Activity = activity }), Now);
+                if (started) walker.Pump(peer);
             };
 
             while (!started && Now < deadline)
@@ -238,7 +286,9 @@ namespace BurgerCoop.Tests
             int requestId = 0;
             foreach (var station in plan)
             {
-                activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Moving;
+                walker.Activity = PlayerActivity.Moving;
+                yield return WalkTo(walker, station, pump);
+                walker.Activity = station == StationId.Patty ? PlayerActivity.PlayingPatty : PlayerActivity.Idle;
                 if (station == StationId.Stack) FillTray(Game.State);   // 쌓기 전에 번, 야채, 패티를 쌓기대에 놓는다
                 GiveClientItemFor(Game.State, station);
                 hasResponse = false;
@@ -282,7 +332,7 @@ namespace BurgerCoop.Tests
 
             yield return Wait(2.0, pump);
             Compare("host vs client replica", Game.State, replica);
-            Debug.Log($"{Tag}remote pos={net.Remote.transform.position:F2} sentX={x:F2} body={net.Remote.GetComponent<Rigidbody2D>().bodyType} collider={net.Remote.GetComponent<Collider2D>().enabled}");
+            Debug.Log($"{Tag}remote pos={net.Remote.transform.position:F2} sent={walker.Position:F2} body={net.Remote.GetComponent<Rigidbody2D>().bodyType} collider={net.Remote.GetComponent<Collider2D>().enabled}");
 
             peer.Dispose();
             Debug.Log(Tag + "client left (Bye)");
@@ -337,9 +387,16 @@ namespace BurgerCoop.Tests
                     sessionId = NetMessages.ReadInteractOutcome(r).SessionId;
                 }
             };
+            var walker = new FakeWalker(ClientStart);
+            Action walk = () =>
+            {
+                peer.Update(Now);
+                walker.Pump(peer);
+            };
+            yield return WalkTo(walker, StationId.Bun, walk);
             Game.State.SetHeld(ClientPlayer, new ItemStack(CarryItem.Bun, 1), new[] { ItemSpot.Storage });
             peer.SendReliable(NetMessages.InteractRequest(1, StationId.Bun));
-            yield return Wait(1.0, () => peer.Update(Now));
+            yield return Wait(1.0, walk);
             Debug.Log($"{Tag}client bun session={sessionId} clientHand={Game.State.HeldOf(ClientPlayer).Item} (expected None: 미니게임이 열리며 번을 썼다)");
 
             // 말없이 사라짐: Bye 없이 UDP를 닫고 더 이상 갱신하지 않는다. TCP 하트비트가 끊겨 5초 뒤 끊김이 되어야 한다.
@@ -453,6 +510,16 @@ namespace BurgerCoop.Tests
 
             yield return Wait(1.0, pump);
             Debug.Log($"{Tag}remote pos after NaN={net.Remote.transform.position:F2} (expected 3.00, 1.00)");
+
+            // 순간이동한 위치와 주방 밖 위치는 버리고, 걸어서 갈 수 없는 곳의 장소 요청은 거리로 거절해야 한다.
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now, X = -8f, Y = 1f }), Now);
+            peer.SendUnreliable(NetMessages.PlayerState(new PlayerStateMessage { SentAt = (float)Now + 0.05f, X = 3f, Y = 50f }), Now);
+            Vector2 serve = StationPosition(StationId.Serve);
+            bool serveFar = Vector2.Distance(serve, new Vector2(3f, 1f)) > Game.Settings.interactRange + Game.Settings.interactRangeTolerance;
+            peer.SendReliable(NetMessages.InteractRequest(4, StationId.Serve));
+            yield return Wait(1.0, pump);
+            Debug.Log($"{Tag}remote pos after teleport={net.Remote.transform.position:F2} (expected 3.00, 1.00)");
+            Debug.Log($"{Tag}far request: {(responses.TryGetValue(4, out var far) ? far.Reason : "(no response)")} (expected TOO FAR AWAY when far={serveFar})");
             Debug.Log($"{Tag}unknown station: {(responses.TryGetValue(1, out var unknown) ? unknown.Reason : "(no response)")}");
             Debug.Log($"{Tag}unreliable request ignored: {!responses.ContainsKey(2) && Game.State.Orders.Count == ordersBefore}");
 
@@ -566,8 +633,15 @@ namespace BurgerCoop.Tests
             string Alerts() => $"host={Last(hostAlerts)} client={Last(clientAlerts)}";
 
             int requestId = 0;
+            var walker = new FakeWalker(ClientStart);
+            Action walkAndPump = () =>
+            {
+                pump();
+                walker.Pump(peer);
+            };
             IEnumerator Request(StationId station)
             {
+                yield return WalkTo(walker, station, walkAndPump);
                 hasResponse = false;
                 GiveClientItemFor(Game.State, station);
                 peer.SendReliable(NetMessages.InteractRequest(++requestId, station));

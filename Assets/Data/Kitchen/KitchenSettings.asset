@@ -39,6 +39,15 @@ MonoBehaviour:
   minigameInputGuard: 0.25
   interactCooldown: 0.25
   requestTimeoutSeconds: 5
+  moveAreaMin: {x: -10, y: -5.625}
+  moveAreaMax: {x: 10, y: 5.625}
+  moveSpeedTolerance: 1.25
+  moveSlack: 0.5
+  moveClockTolerance: 1
+  moveClockRecovery: 0.1
+  interactRangeTolerance: 1
+  moveViolationWindow: 3
+  moveViolationLimit: 5
   verifyBaseOverhead: 6
   verifyOverheadPerRound: 2.5
   verifyMaxFps: 300

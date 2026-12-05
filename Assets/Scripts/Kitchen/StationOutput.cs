@@ -83,6 +83,8 @@ namespace BurgerCoop.Kitchen
             if (TryGetSpot(out ItemSpot spot)) ItemSpots.Request(spot, player);
         }
 
+        public bool Serves(ItemSpot spot, CarryItem storageItem) => TryGetSpot(out ItemSpot own) && own == spot;
+
         private bool TryGetSpot(out ItemSpot spot)
         {
             switch (station)

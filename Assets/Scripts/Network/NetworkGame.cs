@@ -16,6 +16,7 @@ namespace BurgerCoop.Network
         private const int ClientPlayerId = 1;
         private const string RuleFailedReason = "REQUEST FAILED - TRY AGAIN";
         private const string UnknownRequestReason = "UNKNOWN REQUEST";
+        private const string TooFarReason = "TOO FAR AWAY";
         private const double UnstableAfterSeconds = 2.0;   // 끊김으로 판단하는 시간(5초)보다 먼저 알린다
         // 왼쪽에서 시작하는 호스트가 Boy, 오른쪽에서 시작하는 클라이언트가 Girl이다.
         private const PlayerCharacter HostCharacter = PlayerCharacter.Boy;
@@ -48,6 +49,9 @@ namespace BurgerCoop.Network
         // 상대 손의 물건은 주방 상태(KitchenState)에 남아 있으므로 따로 기억하지 않는다.
         private bool clientPresent;
         private readonly PlayerSlotRecord clientRecord = new PlayerSlotRecord();
+        // 호스트만: 상대 위치 패킷의 검증. 통과한 마지막 위치로 상호작용 거리도 잰다.
+        private MovementVerifier clientMovement;
+        private ViolationCounter clientViolations;
 
         private bool IsHost => session != null && session.Mode == SessionMode.Host;
         // 주방 상태에서 내 손을 찾을 번호. 클라이언트만 1이고 호스트와 혼자 하기는 0이다.
@@ -131,6 +135,8 @@ namespace BurgerCoop.Network
             session.MatchInProgress = true;   // 이제부터 상대가 나가도 판을 이어 간다
             SpawnRemote(clientStart, ClientCharacter);
             clientRecord.SetPosition(clientStart.x, clientStart.y);
+            CreateMovementCheck();
+            ResetMovementCheck(clientStart);
             SendClientStart(clientStart, false);
         }
 
@@ -178,6 +184,7 @@ namespace BurgerCoop.Network
 
             Vector2 spot = SpawnPlacement.FindFree(new Vector2(clientRecord.X, clientRecord.Y), Game.Settings);
             clientRecord.SetPosition(spot.x, spot.y);
+            ResetMovementCheck(spot);
             SendClientStart(spot, true);
 
             remote.gameObject.SetActive(true);
@@ -203,6 +210,8 @@ namespace BurgerCoop.Network
 
         private void BeginLocalPlay(Vector2 start)
         {
+            // 호스트가 이 값으로 상대의 이동을 검증하므로 캐릭터도 설정의 속도로 움직인다
+            localPlayer.GetComponent<PlayerMotor>().SetSpeed(Game.Settings.playerSpeed);
             localBody.position = start;
             localPlayer.transform.position = start;
             localPlayer.SetMovementLocked(false);
@@ -326,6 +335,7 @@ namespace BurgerCoop.Network
         }
 
         // 위치와 활동만 받는다. 게임 상태(손의 물건 포함)를 바꾸는 메시지는 신뢰성 채널로만 온다.
+        // 호스트는 상대 위치가 걸어서 갈 수 있는 곳인지 검증한 뒤에 적용한다.
         private void OnUnreliableMessage(byte[] payload) => HandleMessage(payload, (type, reader) =>
         {
             if (type != NetMessageType.PlayerState) return;
@@ -333,8 +343,78 @@ namespace BurgerCoop.Network
             var state = NetMessages.ReadPlayerState(reader);
             // 호스트는 다시 들어온 상대가 시작 상태를 받기 전까지 위치를 적용하지 않는다(나간 자리를 덮지 않게).
             if (remote == null || !state.IsFinite || (IsHost && !clientPresent)) return;
+            if (IsHost)
+            {
+                if (!AcceptClientMove(state)) return;
+                state.Activity = TrustedActivity(state.Activity);
+            }
             remote.Push(state.SentAt, new Vector2(state.X, state.Y), new Vector2(state.DirX, state.DirY), state.Activity);
         });
+
+        // --- 호스트: 상대 이동 검증 ---
+
+        private void CreateMovementCheck()
+        {
+            KitchenSettings s = Game.Settings;
+            clientMovement = new MovementVerifier(new MovementLimits(s.playerSpeed, s.moveSpeedTolerance, s.moveSlack,
+                s.moveClockTolerance, s.moveClockRecovery, s.moveAreaMin.x, s.moveAreaMin.y, s.moveAreaMax.x, s.moveAreaMax.y));
+            clientViolations = new ViolationCounter(s.moveViolationLimit, s.moveViolationWindow);
+        }
+
+        // 호스트가 상대를 직접 놓은 자리에서 다시 잰다(판 시작, 재접속).
+        private void ResetMovementCheck(Vector2 position)
+        {
+            clientMovement.Reset(position.x, position.y, Time.unscaledTimeAsDouble);
+            clientViolations.Clear();
+        }
+
+        // 걸어서 갈 수 없는 위치는 화면에 그리지 않고 버린다. 호스트가 아는 상대 위치는 마지막으로 통과한 자리에 머문다.
+        private bool AcceptClientMove(PlayerStateMessage state)
+        {
+            MoveVerdict verdict = clientMovement.Check(state.X, state.Y, state.SentAt, Time.unscaledTimeAsDouble);
+            if (verdict == MoveVerdict.Accepted) return true;
+
+            ReportClientViolation($"move {verdict}: ({state.X:F2}, {state.Y:F2}) from ({clientMovement.X:F2}, {clientMovement.Y:F2})");
+            return false;
+        }
+
+        // 걷기와 서 있기는 상대가 정한다. 미니게임 중이라는 표시는 호스트가 그 미니게임을 열어 준 동안만 믿는다.
+        private static PlayerActivity TrustedActivity(PlayerActivity claimed)
+        {
+            if (claimed == PlayerActivity.Idle || claimed == PlayerActivity.Moving) return claimed;
+            bool known = Enum.IsDefined(typeof(PlayerActivity), claimed);
+            return known && Game.Rules.HasSession(ClientPlayerId) ? claimed : PlayerActivity.Idle;
+        }
+
+        private Vector2 ClientPosition => new Vector2(clientMovement.X, clientMovement.Y);
+        private float ClientReach => Game.Settings.interactRange + Game.Settings.interactRangeTolerance;
+
+        // 판이 시작되기 전(검증기가 없을 때)의 요청은 닿지 않는 것으로 본다.
+        private bool ClientReachesStation(StationId station)
+        {
+            if (clientMovement == null) return false;
+            if (InteractionReach.ReachesStation(station, ClientPosition, ClientReach)) return true;
+            ReportClientViolation($"interact {station} too far from ({clientMovement.X:F2}, {clientMovement.Y:F2})");
+            return false;
+        }
+
+        // 되돌리기(Esc)는 원래 멀리서도 할 수 있는 동작이라 거리를 보지 않는다.
+        private bool ClientReachesSpot(ItemRequestMode mode, ItemSpot spot, CarryItem storageItem)
+        {
+            if (mode == ItemRequestMode.PutBack) return true;
+            if (clientMovement == null) return false;
+            ItemSpot target = mode == ItemRequestMode.Storage ? ItemSpot.Storage : spot;
+            if (InteractionReach.ReachesSpot(target, storageItem, ClientPosition, ClientReach)) return true;
+            ReportClientViolation($"item {mode} {target} too far from ({clientMovement.X:F2}, {clientMovement.Y:F2})");
+            return false;
+        }
+
+        // 한 번의 위반은 지연 탓일 수 있어 기록만 남기고, 짧은 시간에 몰리면 비정상 접근으로 양쪽에 알린다.
+        private void ReportClientViolation(string detail)
+        {
+            Debug.LogWarning("[Verify] PLAYER 2 " + detail, this);
+            if (clientViolations.Record(Time.unscaledTimeAsDouble)) RaiseAlert(AlertKind.AbnormalAccess);
+        }
 
         private void OnReliableMessage(byte[] payload) => HandleMessage(payload, (type, reader) =>
         {
@@ -375,7 +455,9 @@ namespace BurgerCoop.Network
                 case NetMessageType.InteractRequest:
                     int requestId = reader.ReadInt32();
                     var station = (StationId)reader.ReadByte();
-                    InteractOutcome outcome = RunRule(() => Game.Rules.Interact(ClientPlayerId, station), InteractOutcome.Reject);
+                    InteractOutcome outcome = ClientReachesStation(station)
+                        ? RunRule(() => Game.Rules.Interact(ClientPlayerId, station), InteractOutcome.Reject)
+                        : InteractOutcome.Reject(TooFarReason);
 
                     // 응답의 주문 번호와 바뀐 손을 클라이언트가 먼저 알도록 상태를 먼저 보낸다 (순서 보장 채널).
                     FlushSnapshot();
@@ -386,7 +468,9 @@ namespace BurgerCoop.Network
                     var mode = (ItemRequestMode)reader.ReadByte();
                     var spot = (ItemSpot)reader.ReadByte();
                     CarryItem storageItem = NetMessages.ReadCarryItem(reader);
-                    ItemOutcome itemOutcome = RunRule(() => RunItemRequest(mode, spot, storageItem), ItemOutcome.Reject);
+                    ItemOutcome itemOutcome = ClientReachesSpot(mode, spot, storageItem)
+                        ? RunRule(() => RunItemRequest(mode, spot, storageItem), ItemOutcome.Reject)
+                        : ItemOutcome.Reject(TooFarReason);
 
                     // 칸 그림이 손의 물건과 같은 순간에 바뀌도록 상태를 먼저 보낸다.
                     FlushSnapshot();

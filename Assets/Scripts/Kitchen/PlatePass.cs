@@ -69,6 +69,8 @@ namespace BurgerCoop.Kitchen
 
         public void Use(PlayerAvatar player) => ItemSpots.Request(Spot, player);
 
+        public bool Serves(ItemSpot spot, CarryItem storageItem) => spot == Spot;
+
         private void OnEnable() => ItemSpots.All.Add(this);
 
         private void OnDisable()

@@ -17,6 +17,10 @@ namespace BurgerCoop.Kitchen
         string PromptFor(PlayerAvatar player);
 
         void Use(PlayerAvatar player);
+
+        // 이 자리가 그 요청의 대상인지. 호스트가 비호스트 요청의 상호작용 거리를 잴 때 쓴다.
+        // storageItem은 창고 요청(spot이 Storage)일 때 꺼내려는 물건이다.
+        bool Serves(ItemSpot spot, CarryItem storageItem);
     }
 
     public static class ItemSpots
